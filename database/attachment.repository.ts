@@ -1,0 +1,36 @@
+﻿import { db } from './db';
+import type { Attachment } from '@/types';
+
+export async function getAttachment(id: string): Promise<Attachment | undefined> {
+  return db.attachments.get(id);
+}
+
+export async function listAttachmentsForItem(itemId: string): Promise<Attachment[]> {
+  return db.attachments.where('itemId').equals(itemId).toArray();
+}
+
+export async function deleteAttachment(id: string): Promise<void> {
+  const att = await db.attachments.get(id);
+  if (!att) return;
+  const item = await db.items.get(att.itemId);
+  await db.transaction('rw', db.attachments, db.collections, async () => {
+    await db.attachments.delete(id);
+    if (item) await db.collections.update(item.collectionId, { updatedAt: Date.now() });
+  });
+}
+
+export async function getStorageUsage(): Promise<{ bytes: number; collections: number; items: number; attachments: number }> {
+  const [collections, items, attachments] = await Promise.all([
+    db.collections.count(), db.items.count(), db.attachments.toArray(),
+  ]);
+  const bytes = attachments.reduce((sum, a) => sum + (a.size || a.blob?.size || 0), 0);
+  return { bytes, collections, items, attachments: attachments.length };
+}
+
+export async function clearAllData(): Promise<void> {
+  await db.transaction('rw', db.collections, db.items, db.attachments, async () => {
+    await db.attachments.clear();
+    await db.items.clear();
+    await db.collections.clear();
+  });
+}

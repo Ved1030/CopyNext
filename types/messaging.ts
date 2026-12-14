@@ -1,0 +1,39 @@
+﻿import type { CapturePayload, ConversationCaptureResult, InsertMode, PlatformId, TransferMode, TransferResult } from './models';
+
+export type RuntimeMessage =
+  | { type: 'PING' }
+  | { type: 'ENSURE_CONNECTION'; payload: { tabId: number } }
+  | { type: 'GET_ACTIVE_TAB' }
+  | { type: 'CAPTURE_SELECTION'; payload?: { collectionId?: string } }
+  | { type: 'CAPTURE_PAGE' }
+  | { type: 'CAPTURE_IMAGE'; payload: { url: string } }
+  | { type: 'CAPTURE_FILE'; payload: { url: string; filename?: string } }
+  | { type: 'FETCH_ASSET_BYTES'; payload: { url: string } }
+  | { type: 'CONTEXT_CAPTURE'; payload: CapturePayload & { collectionId?: string } }
+  | { type: 'GET_PLATFORM_INFO' }
+  | { type: 'TRANSFER_TO_PAGE'; payload: { operationId: string; expectedUrl?: string; expiresAt?: number; text: string; attachments: Array<{ filename: string; mimeType: string; dataBase64: string }>; mode: InsertMode } }
+  | { type: 'PICK_COLLECTION_FOR_CAPTURE'; payload: { capture: CapturePayload } }
+  | { type: 'OPEN_SIDE_PANEL' };
+
+export type RuntimeResponseMap = {
+  PING: { ok: true };
+  ENSURE_CONNECTION: { ok: boolean; error?: string };
+  GET_ACTIVE_TAB: { ok: boolean; tab?: { id: number; url?: string; title?: string; windowId?: number } ; error?: string };
+  CAPTURE_SELECTION: { ok: boolean; capture?: CapturePayload; error?: string };
+  CAPTURE_PAGE: { ok: boolean; capture?: CapturePayload; error?: string };
+  CAPTURE_IMAGE: { ok: boolean; capture?: CapturePayload; error?: string };
+  CAPTURE_FILE: { ok: boolean; capture?: CapturePayload; error?: string };
+  FETCH_ASSET_BYTES: { ok: boolean; dataBase64?: string; mimeType?: string; size?: number; filename?: string; error?: string };
+  CONTEXT_CAPTURE: { ok: boolean; error?: string };
+  GET_PLATFORM_INFO: { ok: boolean; platform: PlatformId; label: string; canInsertText: boolean; canAttachFiles: boolean; canCaptureConversation?: boolean; url?: string; tabId?: number; title?: string; error?: string };
+  TRANSFER_TO_PAGE: TransferResult;
+  PICK_COLLECTION_FOR_CAPTURE: { ok: boolean; error?: string };
+  OPEN_SIDE_PANEL: { ok: boolean; error?: string };
+};
+
+export type RuntimeMessageType = RuntimeMessage['type'];
+export type MessageOf<T extends RuntimeMessageType> = Extract<RuntimeMessage, { type: T }>;
+export type ResponseOf<T extends RuntimeMessageType> = RuntimeResponseMap[T];
+
+export function ok<T extends object>(data?: T) { return { ok: true as const, ...(data ?? {}) }; }
+export function err(error: string) { return { ok: false as const, error }; }

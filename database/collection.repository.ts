@@ -1,0 +1,78 @@
+﻿import { db } from './db';
+import type { Collection, CollectionWithStats } from '@/types';
+import { now, uid } from '@/utils';
+
+export async function listCollections(): Promise<CollectionWithStats[]> {
+  const collections = await db.collections.orderBy('updatedAt').reverse().toArray();
+  const items = await db.items.toArray();
+  const attachments = await db.attachments.toArray();
+  const itemCount = new Map<string, number>();
+  const attachmentCount = new Map<string, number>();
+  const bytes = new Map<string, number>();
+  const itemToCollection = new Map<string, string>();
+  for (const it of items) {
+    itemCount.set(it.collectionId, (itemCount.get(it.collectionId) ?? 0) + 1);
+    itemToCollection.set(it.id, it.collectionId);
+  }
+  for (const a of attachments) {
+    const colId = itemToCollection.get(a.itemId);
+    if (!colId) continue;
+    attachmentCount.set(colId, (attachmentCount.get(colId) ?? 0) + 1);
+    bytes.set(colId, (bytes.get(colId) ?? 0) + (a.size || 0));
+  }
+  return collections.map((c) => ({
+    ...c,
+    itemCount: itemCount.get(c.id) ?? 0,
+    attachmentCount: attachmentCount.get(c.id) ?? 0,
+    totalBytes: bytes.get(c.id) ?? 0,
+  }));
+}
+
+export async function getCollection(id: string): Promise<Collection | undefined> {
+  return db.collections.get(id);
+}
+
+export async function createCollection(name: string, description?: string): Promise<Collection> {
+  const t = now();
+  const collection: Collection = { id: uid('col'), name: name.trim(), description: description?.trim() || undefined, createdAt: t, updatedAt: t };
+  await db.collections.add(collection);
+  return collection;
+}
+
+export async function renameCollection(id: string, name: string): Promise<void> {
+  await db.collections.update(id, { name: name.trim(), updatedAt: now() });
+}
+
+export async function deleteCollection(id: string): Promise<void> {
+  await db.transaction('rw', db.collections, db.items, db.attachments, async () => {
+    const items = await db.items.where('collectionId').equals(id).toArray();
+    const itemIds = items.map((i) => i.id);
+    if (itemIds.length) await db.attachments.where('itemId').anyOf(itemIds).delete();
+    await db.items.where('collectionId').equals(id).delete();
+    await db.collections.delete(id);
+  });
+}
+
+export async function duplicateCollection(id: string): Promise<Collection | undefined> {
+  const source = await db.collections.get(id);
+  if (!source) return undefined;
+  const t = now();
+  const newCollection: Collection = { ...source, id: uid('col'), name: `${source.name} (copy)`, createdAt: t, updatedAt: t };
+  const items = await db.items.where('collectionId').equals(id).sortBy('position');
+  await db.transaction('rw', db.collections, db.items, db.attachments, async () => {
+    await db.collections.add(newCollection);
+    for (const item of items) {
+      const newItemId = uid('item');
+      await db.items.add({ ...item, id: newItemId, collectionId: newCollection.id, createdAt: t, updatedAt: t });
+      const atts = await db.attachments.where('itemId').equals(item.id).toArray();
+      for (const a of atts) {
+        await db.attachments.add({ ...a, id: uid('att'), itemId: newItemId, createdAt: t, blob: a.blob });
+      }
+    }
+  });
+  return newCollection;
+}
+
+export async function touchCollection(id: string): Promise<void> {
+  await db.collections.update(id, { updatedAt: now() });
+}

@@ -1,0 +1,37 @@
+import { browser } from 'wxt/browser';
+
+export const CONNECTION_PROTOCOL = 2;
+const connecting = new Map<number, Promise<void>>();
+export function bounded<T>(task: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('CopyNext operation timed out. No action was retried.')), ms);
+    task.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+// Background only. Serialize recovery so simultaneous panel requests inject once.
+export function ensureContentConnection(tabId: number): Promise<void> {
+  const pending = connecting.get(tabId);
+  if (pending) return pending;
+  const task = (async () => {
+    const ping = () => bounded(browser.tabs.sendMessage(tabId, { type: 'PING' }, { frameId: 0 }), 5000);
+    try {
+      const reply = await ping();
+      if (reply?.ok && reply.protocol === CONNECTION_PROTOCOL) return;
+    } catch (error) {
+      // A timeout may indicate a frozen content script; allow one recovery attempt.
+      if (!/receiving end does not exist|could not establish connection|message port closed|timed?\s?out/i.test(String(error))) throw error;
+    }
+    const tab = await browser.tabs.get(tabId);
+    if (!tab.url || !/^(https?:|file:)/.test(tab.url)) throw new Error('This browser page does not allow CopyNext access.');
+    const files = browser.runtime.getManifest().content_scripts?.flatMap((entry) => entry.js ?? []) ?? [];
+    if (!files.length) throw new Error('CopyNext content script is missing from the installed build.');
+    // Inject into all frames to handle iframes (e.g., ChatGPT composer in iframe)
+    await bounded(browser.scripting.executeScript({ target: { tabId, allFrames: true }, files: files as ['/content-scripts/content.js'] }), 5000);
+    const reply = await ping();
+    if (!reply?.ok || reply.protocol !== CONNECTION_PROTOCOL) throw new Error('CopyNext could not establish a page connection. Check extension site access.');
+  })();
+  connecting.set(tabId, task);
+  void task.finally(() => connecting.delete(tabId)).catch(() => {});
+  return task;
+}
