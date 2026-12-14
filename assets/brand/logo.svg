@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <rect width="32" height="32" rx="6" fill="#059669"/>
+  <!-- Clipboard body -->
+  <path d="M8 6h16a2 2 0 0 1 2 2v18a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" stroke="white" stroke-width="1.5" fill="none"/>
+  <!-- Clipboard clip top -->
+  <path d="M10 4h12a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" stroke="white" stroke-width="1.5" fill="none"/>
+  <!-- Clipboard clip sides -->
+  <path d="M10 4v2M22 4v2" stroke="white" stroke-width="1.5" fill="none"/>
+  <!-- Paper lines -->
+  <path d="M11 10h10M11 14h7M11 18h8" stroke="white" stroke-width="1.2" stroke-linecap="round" fill="none"/>
+  <!-- Transfer arrow -->
+  <path d="M20 22l4-4-4-4" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M16 26h8" stroke="white" stroke-width="1.8" stroke-linecap="round" fill="none"/>
+</svg>

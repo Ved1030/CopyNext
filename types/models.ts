@@ -1,4 +1,4 @@
-﻿export type PlatformId = 'chatgpt' | 'claude' | 'gemini' | 'deepseek' | 'generic';
+﻿export type PlatformId = 'chatgpt' | 'claude' | 'gemini' | 'deepseek' | 'google' | 'generic';
 
 export type ItemType =
   | 'text'

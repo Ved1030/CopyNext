@@ -1,6 +1,6 @@
-# CopyNext implementation plan
+# ClipRelay implementation plan
 
-CopyNext — Copy anything. Paste anywhere.
+ClipRelay — Copy anything. Paste anywhere.
 
 ## Scope
 
@@ -16,17 +16,36 @@ CopyNext — Copy anything. Paste anywhere.
 - Screenshot PNG capture and image/file storage; direct context-menu save to the selected collection.
 - Explicit clipboard text/HTML/images and paste-event file support.
 - Collection controls, empty default checkbox selection, append/replace and manual copy/download fallbacks.
-- Conservative unique-composer resolution with updated ChatGPT selectors, full-text persistence verification, scoped attachment insertion and attempted-upload reporting.
+- Conservative unique-composer resolution with updated ChatGPT/Claude/Gemini selectors, full-text persistence verification, scoped attachment insertion and attempted-upload reporting.
 - Existing database schemas retained; attachment hashing occurs before the storage transaction.
 - Manual reconnect button in side panel for forced content-script recovery.
-- Platform-specific file input detection for ChatGPT, Claude, Gemini, DeepSeek with fallback search.
+- Platform-specific file input detection for ChatGPT, Claude, Gemini, DeepSeek, Google Search with fallback search.
 - Bulk item selection: Select All, Deselect All, Delete All with confirmation.
 - Safe bulk deletion preserving other collections and shared attachments.
+- Complete rebrand: ClipRelay identity, emerald design system, professional UI components.
+- Reusable BrandLogo, BrandWordmark, BrandMark components.
+- Redesigned side panel with sticky transfer footer, compact collection dropdown, grid capture actions, collapsible note.
+- Redesigned popup as quick-action launcher.
+- Polished settings with Appearance, Transfer, Storage, Privacy, About sections.
+- Light/Dark/System theme support with persistence.
+- Lucide icon system throughout.
+- Context menus renamed to ClipRelay.
+- Restricted browser page handling (chrome://, edge://, etc.) with limited access state.
+- Google Search adapter with dedicated search field detection.
+- Gemini composer resolver with nested editor handling and "Ask Gemini" placeholder support.
+- Universal generic adapter supporting text inputs, search inputs, textareas, and contenteditable elements.
+- Manual destination field selection — "Choose destination field" button activates click-to-select mode on the page.
+- Dedicated resolver per platform (ChatGPT, Claude, Gemini, DeepSeek, Google Search, Generic).
+- Automatic composer detection for ordinary websites with actionable fallback when ambiguous.
+- **Collection management redesign**: Collection dropdown with search, create dialog with validation, inline rename/duplicate/delete, automatic selection of new collections.
+- **UI component architecture**: Modular components for layout, collections, capture, items, settings.
+- **Design system**: Emerald-based color palette, 8px spacing, consistent radii, typography scale, light/dark themes.
+- **Responsive layout**: Flex-column app shell with fixed header, scrollable main content, sticky transfer footer.
 
 ## Acceptance still outstanding
 
-- Obtain complete current ChatGPT composer DOM evidence before adding a new matching rule.
-- Verify new/existing/expanded ChatGPT and Claude composers, actual destination upload chips, and rich editor state on live sites.
+- Obtain complete current ChatGPT/Gemini composer DOM evidence before adding new matching rules.
+- Verify new/existing/expanded ChatGPT, Claude, and Gemini composers, actual destination upload chips, and rich editor state on live sites.
 - Verify normal signed-in browser installation/reload, real side-panel focus transitions, restricted-page messaging and long streaming conversations.
 - Integration tests on controlled Chromium pages are separate from live-site acceptance. See PROGRESS.md for actual results.
 

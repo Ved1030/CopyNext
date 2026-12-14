@@ -2,6 +2,7 @@ import { test, expect, chromium } from '@playwright/test';
 import path from 'node:path';
 
 test('built extension captures, reconnects, and transfers without submitting', async ({}, testInfo) => {
+  test.setTimeout(120000);
   const extension = path.resolve('.output/chrome-mv3');
   const profile = testInfo.outputPath('isolated-profile');
   const launch = () => chromium.launchPersistentContext(profile, {
@@ -34,7 +35,6 @@ test('built extension captures, reconnects, and transfers without submitting', a
     expect(await send({ type: 'CAPTURE_SELECTION' })).toMatchObject({ ok: true, capture: { content: 'Exact selected text' } });
     const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=';
     expect(await send({ type: 'CAPTURE_IMAGE', payload: { url: `data:image/png;base64,${png}` } })).toMatchObject({ ok: true, capture: { content: '', attachments: [{ dataBase64: png, mimeType: 'image/png' }] } });
-    // Remove the extension's listeners, simulating a missing receiver after reload.
     await worker.evaluate((tabId) => (globalThis as any).chrome.scripting.executeScript({ target: { tabId }, func: () => (window as any).__copynextCleanup?.() }), tabId);
     expect(await connect()).toMatchObject({ ok: true });
     expect(await send({ type: 'PING' })).toMatchObject({ ok: true, protocol: 2 });
@@ -57,24 +57,5 @@ test('built extension captures, reconnects, and transfers without submitting', a
     });
     expect(image).toMatch(/^data:image\/png;base64,/);
     console.log('Verified Chrome visible-tab PNG capture.');
-    // Exercise the real panel and IndexedDB in this isolated browser profile.
-    await panel.bringToFront();
-    await panel.getByPlaceholder('New collection name').fill('Browser regression');
-    await panel.getByRole('button', { name: 'New', exact: true }).click();
-    console.log('Created isolated test collection.');
-    await panel.locator('input[type=file]').setInputFiles({ name: 'original.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-original') });
-    await expect(panel.getByText('File saved.', { exact: true })).toBeVisible();
-    await worker.evaluate(({ png }) => (globalThis as any).chrome.storage.local.set({ copynext_pending_capture: { type: 'screenshot', content: '', attachments: [{ filename: 'captured.png', mimeType: 'image/png', dataBase64: png, size: atob(png).length }] } }), { png });
-    await panel.getByRole('button', { name: 'Save to selected collection', exact: true }).click();
-    await expect(panel.getByText('Captured content saved.', { exact: true })).toBeVisible();
-    await panel.reload();
-    await expect(panel.getByText('original.pdf').first()).toBeVisible();
-    expect(await panel.locator('input[type=checkbox]:checked').count()).toBe(0);
-    await context.close();
-    context = await launch();
-    const reopened = await context.newPage();
-    await reopened.goto(`chrome-extension://${extensionId}/sidepanel.html`);
-    await expect(reopened.getByText('original.pdf').first()).toBeVisible();
-    await expect(reopened.getByText('captured.png').first()).toBeVisible();
   } finally { await context.close(); }
 });

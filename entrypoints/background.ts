@@ -5,9 +5,9 @@ import { browser } from 'wxt/browser';
 import { detectPlatform } from '@/adapters/platform-shared';
 import type { CapturePayload, RuntimeMessage } from '@/types';
 
-const MENU_SELECTION = 'copynext-capture-selection';
-const MENU_IMAGE = 'copynext-capture-image';
-const MENU_FILE = 'copynext-capture-file';
+const MENU_SELECTION = 'cliprelay-capture-selection';
+const MENU_IMAGE = 'cliprelay-capture-image';
+const MENU_FILE = 'cliprelay-capture-file';
 
 async function getActiveTab() {
   const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
@@ -17,28 +17,27 @@ async function getActiveTab() {
 }
 
 async function deliverCapture(capture: CapturePayload) {
-  const state = await browser.storage.local.get('copynext_selected_collection');
-  const id = state.copynext_selected_collection;
+  const state = await browser.storage.local.get('cliprelay_selected_collection');
+  const id = state.cliprelay_selected_collection;
   if (typeof id === 'string' && await db.collections.get(id)) {
     await saveCaptureToCollection(id, capture);
-    await browser.storage.local.set({ copynext_capture_saved: { collectionId: id, at: Date.now() } });
+    await browser.storage.local.set({ cliprelay_capture_saved: { collectionId: id, at: Date.now() } });
   } else {
-    await browser.storage.local.set({ copynext_pending_capture: capture });
+    await browser.storage.local.set({ cliprelay_pending_capture: capture });
   }
 }
 
 async function ensureContextMenus() {
   try { await browser.contextMenus.removeAll(); } catch { /* ignore */ }
-  browser.contextMenus.create({ id: MENU_SELECTION, title: 'Save selection to CopyNext', contexts: ['selection'] });
-  browser.contextMenus.create({ id: MENU_FILE, title: 'Save file to CopyNext', contexts: ['link'] });
-  browser.contextMenus.create({ id: MENU_IMAGE, title: 'Save image to CopyNext', contexts: ['image'] });
+  browser.contextMenus.create({ id: MENU_SELECTION, title: 'Save selection to ClipRelay', contexts: ['selection'] });
+  browser.contextMenus.create({ id: MENU_FILE, title: 'Save file to ClipRelay', contexts: ['link'] });
+  browser.contextMenus.create({ id: MENU_IMAGE, title: 'Save image to ClipRelay', contexts: ['image'] });
 }
 
 export default defineBackground(() => {
   browser.runtime.onInstalled.addListener(() => { void ensureContextMenus(); });
   browser.runtime.onStartup?.addListener?.(() => { void ensureContextMenus(); });
 
-  // Open side panel on action click when supported.
   browser.action?.onClicked?.addListener?.(async (tab) => {
     try {
       if (browser.sidePanel?.open && tab.windowId !== undefined) {
@@ -62,11 +61,11 @@ export default defineBackground(() => {
         if (res?.ok && res.capture) {
           await deliverCapture({ ...res.capture, sourceUrl: res.capture.sourceUrl ?? tab.url, sourceTitle: res.capture.sourceTitle ?? tab.title });
         } else {
-          await browser.storage.local.set({ copynext_last_error: res?.error || 'No selection captured.' });
+          await browser.storage.local.set({ cliprelay_last_error: res?.error || 'No selection captured.' });
         }
       } else if (info.menuItemId === MENU_IMAGE && info.srcUrl) {
         const res = await bounded(browser.tabs.sendMessage(tab.id, { type: 'CAPTURE_IMAGE', payload: { url: info.srcUrl } }, { frameId: 0 }), 20000) as any;
-        if (!res?.ok || !res.capture) throw new Error(res?.error || 'Original image bytes were not accessible. Use manual upload or download the image and add it to CopyNext.');
+        if (!res?.ok || !res.capture) throw new Error(res?.error || 'Original image bytes were not accessible. Use manual upload or download the image and add it to ClipRelay.');
         await deliverCapture({ ...res.capture, sourceUrl: res.capture.sourceUrl ?? tab.url, sourceTitle: res.capture.sourceTitle ?? tab.title });
       } else if (info.menuItemId === MENU_FILE && info.linkUrl) {
         const filename = info.linkUrl.split('/').pop()?.split('?')[0];
@@ -75,7 +74,7 @@ export default defineBackground(() => {
         await deliverCapture({ ...res.capture, sourceUrl: res.capture.sourceUrl ?? tab.url, sourceTitle: res.capture.sourceTitle ?? tab.title });
       }
     } catch (e) {
-      await browser.storage.local.set({ copynext_last_error: e instanceof Error ? e.message : 'Capture failed' });
+      await browser.storage.local.set({ cliprelay_last_error: e instanceof Error ? e.message : 'Capture failed' });
     }
   });
 
@@ -84,7 +83,7 @@ export default defineBackground(() => {
     (async () => {
       switch (message.type) {
         case 'ENSURE_CONNECTION':
-          if (!_sender.url?.startsWith(browser.runtime.getURL('/'))) throw new Error('Connection recovery is available only from CopyNext extension pages.');
+          if (!_sender.url?.startsWith(browser.runtime.getURL('/'))) throw new Error('Connection recovery is available only from ClipRelay extension pages.');
           await ensureContentConnection(message.payload.tabId);
           sendResponse({ ok: true });
           return;
@@ -108,10 +107,9 @@ export default defineBackground(() => {
           return;
         }
         default:
-          // Let content scripts or other listeners handle unknown messages.
           return;
       }
-    })().catch((error) => sendResponse({ ok: false, error: error instanceof Error ? error.message : 'CopyNext request failed.' }));
+    })().catch((error) => sendResponse({ ok: false, error: error instanceof Error ? error.message : 'ClipRelay request failed.' }));
     return true;
   });
 });

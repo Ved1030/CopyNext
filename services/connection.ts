@@ -4,7 +4,7 @@ export const CONNECTION_PROTOCOL = 2;
 const connecting = new Map<number, Promise<void>>();
 export function bounded<T>(task: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('CopyNext operation timed out. No action was retried.')), ms);
+    const timer = setTimeout(() => reject(new Error('ClipRelay operation timed out. No action was retried.')), ms);
     task.then(resolve, reject).finally(() => clearTimeout(timer));
   });
 }
@@ -23,13 +23,13 @@ export function ensureContentConnection(tabId: number): Promise<void> {
       if (!/receiving end does not exist|could not establish connection|message port closed|timed?\s?out/i.test(String(error))) throw error;
     }
     const tab = await browser.tabs.get(tabId);
-    if (!tab.url || !/^(https?:|file:)/.test(tab.url)) throw new Error('This browser page does not allow CopyNext access.');
+    if (!tab.url || !/^(https?:|file:)/.test(tab.url)) throw new Error('This browser page does not allow ClipRelay access.');
     const files = browser.runtime.getManifest().content_scripts?.flatMap((entry) => entry.js ?? []) ?? [];
-    if (!files.length) throw new Error('CopyNext content script is missing from the installed build.');
+    if (!files.length) throw new Error('ClipRelay content script is missing from the installed build.');
     // Inject into all frames to handle iframes (e.g., ChatGPT composer in iframe)
     await bounded(browser.scripting.executeScript({ target: { tabId, allFrames: true }, files: files as ['/content-scripts/content.js'] }), 5000);
     const reply = await ping();
-    if (!reply?.ok || reply.protocol !== CONNECTION_PROTOCOL) throw new Error('CopyNext could not establish a page connection. Check extension site access.');
+    if (!reply?.ok || reply.protocol !== CONNECTION_PROTOCOL) throw new Error('ClipRelay could not establish a page connection. Check extension site access.');
   })();
   connecting.set(tabId, task);
   void task.finally(() => connecting.delete(tabId)).catch(() => {});

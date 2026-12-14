@@ -60,3 +60,9 @@ export const deepseekAdapter = makeSiteAdapter({
   label: 'DeepSeek',
   hosts: ['chat.deepseek.com'],
 });
+
+export const googleSearchAdapter = makeSiteAdapter({
+  id: 'google',
+  label: 'Google Search',
+  hosts: ['www.google.com', 'google.com'],
+});

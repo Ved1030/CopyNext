@@ -1,15 +1,14 @@
 import { defineConfig } from 'wxt';
 import tailwindcss from '@tailwindcss/vite';
 
-// See https://wxt.dev/api/reference/wxt/interfaces/inlineconfig.html
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   vite: () => ({
     plugins: [tailwindcss()],
   }),
   manifest: {
-    name: 'CopyNext',
-    description: 'Copy anything. Paste anywhere. Local-first capture and transfer for web content.',
+    name: 'ClipRelay',
+    description: 'Copy anything. Paste anywhere. Private local-first multimedia clipboard for text, images, PDFs, and files.',
     permissions: ['storage', 'contextMenus', 'activeTab', 'scripting', 'sidePanel', 'tabs'],
     host_permissions: [
       '<all_urls>',
@@ -20,7 +19,7 @@ export default defineConfig({
       'https://chat.deepseek.com/*',
     ],
     action: {
-      default_title: 'CopyNext',
+      default_title: 'ClipRelay',
     },
     side_panel: {
       default_path: 'sidepanel.html',

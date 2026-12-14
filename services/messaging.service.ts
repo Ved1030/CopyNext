@@ -9,7 +9,7 @@ export async function sendMessage<T extends RuntimeMessageType>(message: Message
 
 export async function sendMessageToTab<T extends RuntimeMessageType>(tabId: number, message: MessageOf<T>): Promise<ResponseOf<T>> {
   const connection = await bounded(browser.runtime.sendMessage({ type: 'ENSURE_CONNECTION', payload: { tabId } }), 10000);
-  if (!connection?.ok) throw new Error(connection?.error || 'CopyNext cannot connect to this page. Check extension site access.');
+  if (!connection?.ok) throw new Error(connection?.error || 'ClipRelay cannot connect to this page. Check extension site access.');
   return await bounded(browser.tabs.sendMessage(tabId, message, { frameId: 0 }), 30000) as ResponseOf<T>;
 }
 

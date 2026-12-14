@@ -13,7 +13,9 @@ export type RuntimeMessage =
   | { type: 'GET_PLATFORM_INFO' }
   | { type: 'TRANSFER_TO_PAGE'; payload: { operationId: string; expectedUrl?: string; expiresAt?: number; text: string; attachments: Array<{ filename: string; mimeType: string; dataBase64: string }>; mode: InsertMode } }
   | { type: 'PICK_COLLECTION_FOR_CAPTURE'; payload: { capture: CapturePayload } }
-  | { type: 'OPEN_SIDE_PANEL' };
+  | { type: 'OPEN_SIDE_PANEL' }
+  | { type: 'START_MANUAL_DESTINATION_SELECTION' }
+  | { type: 'CANCEL_MANUAL_DESTINATION_SELECTION' };
 
 export type RuntimeResponseMap = {
   PING: { ok: true };
@@ -29,6 +31,8 @@ export type RuntimeResponseMap = {
   TRANSFER_TO_PAGE: TransferResult;
   PICK_COLLECTION_FOR_CAPTURE: { ok: boolean; error?: string };
   OPEN_SIDE_PANEL: { ok: boolean; error?: string };
+  START_MANUAL_DESTINATION_SELECTION: { ok: boolean; error?: string };
+  CANCEL_MANUAL_DESTINATION_SELECTION: { ok: boolean };
 };
 
 export type RuntimeMessageType = RuntimeMessage['type'];

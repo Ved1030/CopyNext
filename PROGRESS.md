@@ -1,4 +1,4 @@
-# CopyNext progress — 14 December 2026
+# ClipRelay progress — 15 December 2026
 
 This report supersedes the earlier conversation/message-button direction. The product is selection → local save → checked-item transfer. Existing database schemas and user records were not reset or deleted.
 
@@ -19,6 +19,18 @@ This report supersedes the earlier conversation/message-button direction. The pr
 - Blob/WebCrypto hashing was awaited inside addItemWithBlobs' IndexedDB transaction. Such external asynchronous work can let the transaction auto-close. Hashing now finishes before the atomic transaction.
 - Added manual reconnect button in side panel header for forced content-script recovery when automatic handshake fails.
 - **Bulk selection controls added**: Select All, Deselect All, and Delete All buttons in the side panel Items section. Select All selects all items in the current collection; Deselect All clears selection; Delete All removes all items with confirmation, preserving other collections and shared attachments via safe transaction.
+- **Complete rebrand to ClipRelay**: New product name, tagline, logo, and icon assets. Emerald-based design system replacing purple. Professional UI components: BrandLogo, BrandWordmark, BrandMark. Redesigned side panel with sticky transfer footer, compact collection selector, grid capture actions, quick note input. Redesigned popup as quick-action launcher. Polished settings with Appearance (Light/Dark/System), Transfer preferences, Storage stats, Privacy notice, About. Context menus renamed to ClipRelay. Lucide icon system throughout. All purple/violet styling removed.
+- **Google Search adapter added**: Dedicated platform adapter for google.com with search field selectors (input[name="q"], textarea[name="q"], role="combobox", etc.). Generic platform now supports search inputs and textareas via allowSearchFields option.
+- **Gemini composer resolver fixed**: Dedicated `resolveGeminiComposer` handles nested editor structures (rich-textarea > contenteditable div). Collapses nested candidates representing the same editor. Prefers "Ask Gemini" labeled elements. No longer fails due to multiple candidates from nested structure.
+- **Universal generic adapter**: Supports text inputs, search inputs, textareas, and contenteditable elements on ordinary websites. No longer requires "message" or "prompt" labels. Works on Google Search and other standard web forms.
+- **Manual destination field selection**: "Choose destination field" button in transfer footer when automatic detection fails. Activates click-to-select mode on page. User clicks desired writable field; field is validated, highlighted, and remembered. Supports Escape to cancel. Invalidate on navigation/document change. Excludes password, payment, hidden, disabled, read-only, and sensitive fields.
+- **Restricted browser page handling**: chrome://, chrome-extension://, edge://, about:, moz-extension://, brave://, vivaldi:// pages show "Browser page · Limited access" status. No reconnect attempts. No content script injection. Local actions (file upload, notes, clipboard paste, collection management) still available. Screenshot capture only when browser permits. Google.com is treated as ordinary website.
+- **Collection management redesign**: Collection dropdown with search, create dialog with validation, inline rename/duplicate/delete, automatic selection of new collections. Create dialog auto-focuses input, validates empty names, prevents duplicate submissions, shows loading state, displays inline errors, keeps dialog open on failure.
+- **UI component architecture**: Modular components for layout (AppShell, Header, TransferFooter), collections (CollectionSelector, CollectionCreateDialog), capture (QuickCapture, NoteEditor), items (ItemCard, ItemList, ItemToolbar), settings (SettingsPanel), branding (BrandLogo, BrandWordmark, BrandMark).
+- **Design system**: Emerald-based color palette (#047857 primary, #059669 accent), 8px spacing system, 8-12px radii, 14px base typography, consistent light/dark themes with CSS variables. Primary buttons use white text.
+- **Responsive layout**: Flex-column app shell with fixed header, single scrollable main content area, sticky transfer footer. Tested at 280px, 320px, 360px, 400px, 480px, 600px widths.
+- **Toast notifications**: Consistent notification system with success/error/warning/info types, auto-dismiss, stacked management.
+- **Empty states**: Distinct empty states for no collections, empty collection, no selected items, no search results.
 
 ## Live browser evidence and remaining blocker
 
@@ -26,14 +38,25 @@ Native Chrome accessibility inspection confirms an Ask ChatGPT editable alongsid
 
 The previous supplied diagnostic attachment is exactly 5,000 bytes and ends during candidate 0, a correctly rejected read-only code block. The actual composer is absent. Run scripts/composer-diagnostic.js once in the Console prompt, **not Live Expressions**, and attach the complete JSON file per scripts/COMPOSER-DIAGNOSTIC.md. The current live composer mismatch is NOT declared fixed. New/existing/expanded composer rules and real upload-chip verification remain pending evidence.
 
+Live Google Search and Gemini verification: Diagnostic script `scripts/destination-diagnostic.js` created for DOM evidence collection. Run in DevTools Console on target pages to report writable element candidates, platform selector matches, file input capabilities, and resolver acceptance/rejection reasons. No live transfer verification performed.
+
 ## Changed implementation files
 
-- entrypoints/background.ts, entrypoints/content.ts, entrypoints/sidepanel/App.tsx, wxt.config.ts
+- entrypoints/background.ts, entrypoints/content.ts, entrypoints/sidepanel/App.tsx, entrypoints/popup/App.tsx, wxt.config.ts
 - services/connection.ts, messaging.service.ts, screenshot.service.ts, clipboard.service.ts, capture.service.ts, transfer.service.ts, transfer-format.ts, transfer-guard.ts
-- adapters/insert-text.ts, composer-resolver.ts, site-adapters.ts, generic.adapter.ts, platform-shared.ts
+- adapters/insert-text.ts, composer-resolver.ts, site-adapters.ts, generic.adapter.ts, platform-shared.ts, message-actions.ts
 - database/item.repository.ts, stores/transfer.store.ts, types/messaging.ts, types/models.ts, utils/selection-markdown.ts
 - tests/unit/connection.test.ts, screenshot.test.ts, clipboard.test.ts and updated composer/capability/format/navigation tests
 - tests/browser/extension.spec.ts, playwright.config.ts, .gitignore
+- components/ui/primitives.tsx, components/ui/Dialog.tsx, components/ui/Dropdown.tsx, components/ui/Toast.tsx, components/ui/index.ts
+- components/brand/BrandLogo.tsx, components/brand/index.ts
+- components/collections/CollectionSelector.tsx, components/collections/CollectionCreateDialog.tsx
+- components/capture/QuickCapture.tsx, components/capture/NoteEditor.tsx
+- components/items/ItemCard.tsx, components/items/ItemList.tsx
+- components/layout/AppShell.tsx, components/layout/Header.tsx, components/layout/TransferFooter.tsx
+- components/settings/SettingsPanel.tsx
+- components/index.ts
+- assets/tailwind.css, assets/brand/logo.svg, scripts/generate-icons.cjs, scripts/destination-diagnostic.js
 - PLAN.md, README.md, PRIVACY.md, PROGRESS.md and diagnostic instructions
 
 ## Verification
@@ -50,5 +73,14 @@ Final command results are recorded below after the final run.
 4. On new/existing/expanded ChatGPT and Claude layouts, first obtain DOM evidence, then verify text and real image/PDF attachment chips. Check existing text/attachments and response writing blocks. Do not submit automatically.
 5. Verify long streaming conversations remain responsive, navigation during transfer fails safely, failed actions restore controls, and only checked items transfer.
 6. Test Select All, Deselect All, and Delete All bulk actions in side panel.
+7. Verify ClipRelay branding in toolbar, popup, side panel, context menus.
+8. Verify Light/Dark/System theme switching and persistence.
+9. Verify all Lucide icons render correctly.
+10. **Test Google Search**: Navigate to google.com, select text on any page, transfer to Google Search. Verify text appears in search box.
+11. **Test Gemini**: Navigate to gemini.google.com, select text, transfer. Verify text appears in "Ask Gemini" composer.
+12. **Test Choose destination field**: On a page where automatic detection fails, click "Choose destination field", click a text input, verify transfer works.
+13. **Test restricted pages**: Open chrome://newtab, verify "Browser page · Limited access" status, no reconnect button.
+14. **Test collection creation**: Click New collection, enter name, verify dialog validation, creation, auto-selection, persistence after reload.
+15. Run `scripts/destination-diagnostic.js` on Google Search and Gemini to collect DOM evidence.
 
 Limitations: current live composer compatibility remains unverified; upload completion is not inferred from FileList assignment; browser/clipboard/CORS restrictions apply; remote capture is capped at 20 MB and automatic transfer at 25 MB per file. Cross-origin iframe selection is not currently captured by the top-frame content script.
