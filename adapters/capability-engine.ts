@@ -74,9 +74,19 @@ function enabledFileInput(input: HTMLInputElement): boolean {
 
 export function resolveFileInputsForComposer(editor: HTMLElement | null, files: File[] = [], doc: Document = document): HTMLInputElement[] {
   if (!editor || !isWritableEditor(editor, { allowSearchFields: true })) return [];
-  const candidates = roots(doc).flatMap((root) => Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]')))
+  const allInputs = roots(doc).flatMap((root) => Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]')))
     .filter((input) => enabledFileInput(input) && associated(editor, input))
     .filter((input) => accepts(input, files));
+  const controls = resolveAttachmentControls(editor, doc);
+  const candidates = allInputs.length ? allInputs : roots(doc).flatMap((root) => Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]')))
+    .filter((input) => enabledFileInput(input) && accepts(input, files))
+    .filter((input) => {
+      const label = textOf(input);
+      const relatedLabel = input.id ? Array.from(input.ownerDocument.querySelectorAll('label')).find((label) => label.getAttribute('for') === input.id)?.textContent || '' : '';
+      const descriptor = `${label} ${relatedLabel}`.toLowerCase();
+      if (/avatar|profile|cover|logo|account|resume/.test(descriptor)) return false;
+      return controls.length > 0 && (!!input.getAttribute('accept') || /attach|upload|file|image|document|paperclip/.test(descriptor));
+    });
   const scored = candidates.map((input) => {
     const label = textOf(input);
     let score = 0;
@@ -84,6 +94,7 @@ export function resolveFileInputsForComposer(editor: HTMLElement | null, files: 
     if (input.multiple) score += 3;
     if (/attach|upload|file|image|document|paperclip/.test(label)) score += 4;
     if (/avatar|profile|cover|logo|account|resume/.test(label)) score -= 10;
+    if (controls.length) score += 2;
     return { input, score };
   }).sort((a, b) => b.score - a.score);
   return scored.filter((candidate) => candidate.score >= 0).map((candidate) => candidate.input);
@@ -140,11 +151,12 @@ export async function waitForDynamicFileInput(editor: HTMLElement, doc: Document
         if (next.length) finish(next);
       });
       for (const root of roots(doc)) {
-        const target = root instanceof Document ? root.documentElement : root;
+        const target = root.nodeType === 9 ? (root as Document).documentElement : root;
         if (target) observer.observe(target, { childList: true, subtree: true });
       }
       const timer = setTimeout(() => finish([]), timeoutMs);
-      control.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: doc.defaultView }));
+      const MouseEventCtor = doc.defaultView?.MouseEvent ?? doc.defaultView?.Event ?? (globalThis as typeof globalThis & { MouseEvent?: typeof MouseEvent }).MouseEvent ?? Event;
+      if (MouseEventCtor) control.dispatchEvent(new MouseEventCtor('click', { bubbles: true, cancelable: true, view: doc.defaultView }));
     });
     if (found.length) return found;
   }

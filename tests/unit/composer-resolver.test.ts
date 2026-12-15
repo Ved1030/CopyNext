@@ -38,6 +38,11 @@ describe('safe destination composer resolution', () => {
     expect(resolveComposerForPlatform('generic', doc)).toBeNull();
   });
 
+  it('uses the shared Generic fallback when a platform hint has no matching selector', () => {
+    const doc = docFrom('<div contenteditable="true" aria-label="Build prompt"></div>');
+    expect(resolveComposerForPlatform('lovable', doc)?.getAttribute('aria-label')).toBe('Build prompt');
+  });
+
   it('inserts into the verified composer while leaving a response writing block unchanged', async () => {
     const doc = docFrom('<article data-chatgpt-assistant-response="true"><div id="writing" contenteditable="true" aria-label="Writing block">Do not edit me</div></article><form><div id="prompt-textarea" contenteditable="true" data-testid="prompt-textarea">Existing prompt</div></form>');
     const page = doc.defaultView as any;

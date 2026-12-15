@@ -15,7 +15,7 @@ test('built extension captures, reconnects, and transfers without submitting', a
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     const extensionId = new URL(worker.url()).host;
     const page = await context.newPage();
-    await page.route('http://copynext.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<html><body><p id="selection">Exact selected text</p><article data-chatgpt-assistant-response><div contenteditable="true" id="writing">Leave this unchanged</div></article><form onsubmit="event.preventDefault();document.body.dataset.submitted=\'yes\'"><div contenteditable="true" role="textbox" aria-label="Message" id="composer">Existing</div><input type="file" multiple><button type="submit">Send</button></form></body></html>' }));
+    await page.route('http://copynext.test/**', (route) => route.fulfill({ contentType: 'text/html', body: '<html><body><p id="selection">Exact selected text</p><article data-chatgpt-assistant-response><div contenteditable="true" id="writing">Leave this unchanged</div></article><form onsubmit="event.preventDefault();document.body.dataset.submitted=\'yes\'"><div contenteditable="true" role="textbox" aria-label="Message" id="composer">Existing</div><input id="upload" type="file" multiple onchange="this.dataset.changeEvents=String(Number(this.dataset.changeEvents||0)+1)"><button type="submit">Send</button></form></body></html>' }));
     await page.goto('http://copynext.test/');
     const tabId = await worker.evaluate(async () => {
       const tabs = await (globalThis as any).chrome.tabs.query({});
@@ -43,6 +43,9 @@ test('built extension captures, reconnects, and transfers without submitting', a
     expect(await page.locator('#composer').innerText()).toMatch(/^Existing\n{2,}Selected text$/);
     await expect(page.locator('#writing')).toHaveText('Leave this unchanged');
     expect(await page.locator('input[type=file]').evaluate((input: HTMLInputElement) => input.files![0]!.text())).toBe('%PDF-fixture');
+    const duplicateDelivery = await send({ type: 'TRANSFER_TO_PAGE', payload: { operationId: 'browser-test', text: 'Selected text', mode: 'append', attachments: [{ filename: 'fixture.pdf', mimeType: 'application/pdf', dataBase64: btoa('%PDF-fixture') }] } });
+    expect(duplicateDelivery).toMatchObject({ operationId: 'browser-test', textInserted: true, attachments: [{ status: 'pending' }] });
+    expect(await page.locator('#upload').getAttribute('data-change-events')).toBe('1');
     expect(await page.getAttribute('body', 'data-submitted')).toBeNull();
     console.log('Verified connection recovery, selection, mixed insertion and no submission.');
     const attachmentOnly = await send({ type: 'TRANSFER_TO_PAGE', payload: { operationId: 'image-only', text: '', mode: 'append', attachments: [{ filename: 'image.png', mimeType: 'image/png', dataBase64: png }] } });

@@ -70,15 +70,13 @@ export async function transferCollectionToActiveTab(args: {
     const byItem = new Map<string, typeof attachments>();
     for (const a of attachments) byItem.set(a.itemId, [...(byItem.get(a.itemId) ?? []), a]);
     const text = formatTransferText(ordered as any[], byItem, args.format, args.formatOptions);
-    const attachmentPayloads: Array<{ filename: string; mimeType: string; dataBase64: string; size: number }> = [];
-    const seen = new Set<string>();
+    const attachmentPayloads: Array<{ attachmentId: string; filename: string; mimeType: string; dataBase64: string; size: number }> = [];
     for (const item of ordered as any[]) {
       for (const a of byItem.get(item.id) ?? []) {
         if (a.blob.size > 25 * 1024 * 1024) throw new Error(`${a.filename} exceeds the 25 MB transfer limit. Download and upload it manually.`);
-        const key = `${a.checksum || ''}|${a.filename}|${a.mimeType}|${a.size}`;
-        if (seen.has(key)) continue;
-        seen.add(key);
-        attachmentPayloads.push({ filename: a.filename, mimeType: a.mimeType, dataBase64: await blobToDataBase64(a.blob), size: a.blob.size });
+        // Distinct selected attachments remain distinct even when their visible
+        // metadata is identical. The stored attachment ID is their logical key.
+        attachmentPayloads.push({ attachmentId: String(a.id), filename: a.filename, mimeType: a.mimeType, dataBase64: await blobToDataBase64(a.blob), size: a.blob.size });
       }
     }
     if (!text.trim() && attachmentPayloads.length === 0) return { ok: false, operationId, platform, textInserted: false, attachments: [], warnings: [], error: 'Nothing to transfer. Select items with text or supported attachments.' };

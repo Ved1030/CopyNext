@@ -240,16 +240,31 @@ function collapseNestedEditors(candidates: Set<HTMLElement>): Set<HTMLElement> {
   return result;
 }
 
+function discoveryRoots(root: Document | ShadowRoot): Array<Document | ShadowRoot> {
+  const result: Array<Document | ShadowRoot> = [root];
+  for (const element of Array.from(root.querySelectorAll<HTMLElement>('*'))) {
+    if (element.shadowRoot?.mode === 'open') result.push(...discoveryRoots(element.shadowRoot));
+    if (element.tagName.toLowerCase() === 'iframe') {
+      try { const frame = element as HTMLIFrameElement; if (frame.contentDocument) result.push(...discoveryRoots(frame.contentDocument)); } catch { /* cross-origin frame */ }
+    }
+  }
+  return result;
+}
+
 function collectCandidates(platform: PlatformId, doc: Document): HTMLElement[] {
   const allowSearchFields = platform === 'generic' || platform === 'google';
   const candidates = new Set<HTMLElement>();
-  for (const element of Array.from(doc.querySelectorAll<HTMLElement>(selectorList(platform).join(',')))) {
-    if (isWritableEditor(element, { allowSearchFields })) candidates.add(element);
+  for (const root of discoveryRoots(doc)) {
+    for (const element of Array.from(root.querySelectorAll<HTMLElement>(selectorList(platform).join(',')))) {
+      if (isWritableEditor(element, { allowSearchFields })) candidates.add(element);
+    }
   }
   // Safe generic fallback: visible enabled text/search/textarea/contenteditable/role=textbox, but only when unique.
   if (platform === 'generic') {
-    for (const element of Array.from(doc.querySelectorAll<HTMLElement>('textarea, input, [contenteditable="true"], [contenteditable=""], [role="textbox"]'))) {
-      if (isWritableEditor(element, { allowSearchFields: true })) candidates.add(element);
+    for (const root of discoveryRoots(doc)) {
+      for (const element of Array.from(root.querySelectorAll<HTMLElement>('textarea, input, [contenteditable], [role="textbox"]'))) {
+        if (isWritableEditor(element, { allowSearchFields: true })) candidates.add(element);
+      }
     }
   }
   return [...collapseNestedEditors(candidates)];
@@ -258,13 +273,16 @@ function collectCandidates(platform: PlatformId, doc: Document): HTMLElement[] {
 export function resolveComposerCandidates(platform: PlatformId, doc: Document = document): HTMLElement[] {
   if (platform === 'gemini') {
     const c = resolveGeminiComposer(doc);
-    return c ? [c] : [];
+    if (c) return [c];
   }
   if (platform === 'google') {
     const c = resolveGoogleSearchComposer(doc);
-    return c ? [c] : [];
+    if (c) return [c];
   }
-  return collectCandidates(platform, doc).filter((el) => isWritableEditor(el, { allowSearchFields: platform === 'generic' }));
+  const platformCandidates = collectCandidates(platform, doc).filter((el) => isWritableEditor(el, { allowSearchFields: platform === 'generic' || platform === 'google' }));
+  if (platformCandidates.length) return platformCandidates;
+  if (platform !== 'generic') return collectCandidates('generic', doc).filter((el) => isWritableEditor(el, { allowSearchFields: true }));
+  return platformCandidates;
 }
 
 export function resolveComposerForPlatform(

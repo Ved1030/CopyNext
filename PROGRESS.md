@@ -104,3 +104,13 @@ The runtime stability issue found by code and build inspection was an orphan rej
 Protected-page classification now includes `chrome-search:` while ordinary Google Search remains a normal web destination and Google AI Studio remains Generic. No security restrictions are bypassed. Existing collections, IndexedDB schemas and stored attachment bytes are untouched.
 
 The universal diagnostic is `scripts/destination-diagnostic.js`; `scripts/composer-diagnostic.js` was removed. It is privacy-safe and development-only through `GET_TRANSFER_DIAGNOSTICS`. No UI redesign or production verbose logging was added.
+
+## Production acknowledgement and composer fallback update
+
+Attachment verification no longer treats the original file input as the destination of record. It snapshots attachment evidence before insertion, polls bounded destination-wide evidence after insertion, handles cleared/replaced inputs, cards outside the editor subtree, delayed framework rendering and truncated filenames, and reports `verified`, `pending`, `attempted` or explicit rejection separately. A pending or unverified result is not classified as destination rejection, and no fallback strategy is launched after an uncertain attempt.
+
+Platform adapters continue to share `adapters/attachment-engine.ts`; Google Search no longer has a hardcoded attachment veto. `resolveComposerCandidates()` now falls back to shared Generic discovery when a platform hint produces no candidate, including Lovable, and Generic discovery includes open shadow roots and accessible same-origin iframe documents. Added regression coverage for platform fallback and asynchronous acknowledgement behavior. No live upload completion is claimed without destination evidence.
+
+## Duplicate attachment execution fix
+
+The shared attachment engine now dispatches the native file-input `change` event once, records operation-level idempotency for duplicate adapter/message delivery, carries stable stored attachment IDs through the page-transfer contract, and preserves distinct files even when their names and metadata match. Dynamic discovery remains bounded and discovery-only; pending acknowledgement stops any further strategy. Added unit coverage for multiple candidates, one-event execution, pending upload cards, and duplicate operation calls, plus a Chromium regression that verifies repeated `TRANSFER_TO_PAGE` delivery does not add a second file.

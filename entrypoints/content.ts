@@ -11,10 +11,13 @@ import type { CapturePayload } from "@/types";
 import { createSelectionConverter } from "@/utils/selection-markdown";
 import { detectDestinationCapabilities } from "@/adapters/capability-engine";
 import { getTransferDiagnostics } from "@/adapters/transfer-diagnostics";
+import type { TransferResult } from "@/types";
 
 const turndown = createSelectionConverter();
 let activeTransferOperationId: string | null = null;
 let lastValidEditor: HTMLElement | null = null;
+const transferLedger = new Map<string, Promise<TransferResult>>();
+const MAX_TRANSFER_LEDGER_ENTRIES = 64;
 
 function selectionHtmlToMarkdown(
   savedRange?: Range | null,
@@ -514,6 +517,7 @@ export default defineContentScript({
           expiresAt?: number;
           text: string;
           attachments: Array<{
+            attachmentId: string;
             filename: string;
             mimeType: string;
             dataBase64: string;
@@ -550,6 +554,11 @@ export default defineContentScript({
             }
           } catch { /* ignore */ }
         }
+        const existingOperation = transferLedger.get(payload.operationId);
+        if (existingOperation) {
+          existingOperation.then(sendResponse).catch((error) => sendResponse({ ok: false, operationId: payload.operationId, platform: adapter.id, textInserted: false, attachments: [], warnings: [], error: error instanceof Error ? error.message : 'Transfer failed.' }));
+          return true;
+        }
         if (activeTransferOperationId) {
           sendResponse({
             ok: false,
@@ -583,6 +592,11 @@ export default defineContentScript({
         }
 
         activeTransferOperationId = payload.operationId;
+        let resolveTransfer!: (result: TransferResult) => void;
+        const operationPromise = new Promise<TransferResult>((resolve) => { resolveTransfer = resolve; });
+        transferLedger.set(payload.operationId, operationPromise);
+        while (transferLedger.size > MAX_TRANSFER_LEDGER_ENTRIES) transferLedger.delete(transferLedger.keys().next().value as string);
+        const finishResponse = (result: TransferResult) => { resolveTransfer(result); sendResponse(result); };
         (async () => {
           try {
             let insert: { ok: boolean; verified?: boolean; textPresent?: boolean; error?: string; warning?: string } = { ok: true, verified: true, textPresent: false };
@@ -598,7 +612,7 @@ export default defineContentScript({
               status?: "failed" | "attempted" | "pending" | "verified";
             }> = [];
             if (payload.expectedUrl && payload.expectedUrl !== location.href) {
-              sendResponse({
+                finishResponse({
                 operationId: payload.operationId,
                 ok: false,
                 platform: adapter.id,
@@ -623,16 +637,15 @@ export default defineContentScript({
                   ),
               );
               try {
-                const attRes = await adapter.attachFiles(files);
-                for (const a of payload.attachments) {
-                  const failed = attRes.failed.find(
-                    (f) => f.name === a.filename,
-                  );
-                  const attempt = attRes.attempts?.find((entry) => entry.name === a.filename);
+                const attRes = await adapter.attachFiles(files, { operationId: payload.operationId, attachmentIds: payload.attachments.map((attachment, index) => attachment.attachmentId || String(index)) });
+                for (const [index, a] of payload.attachments.entries()) {
+                  const attachmentId = `${payload.operationId}:${a.attachmentId || index}`;
+                  const failed = attRes.failed.find((f) => f.attachmentId === attachmentId) || attRes.failed.find((f) => f.name === a.filename);
+                  const attempt = attRes.attempts?.find((entry) => entry.attachmentId === attachmentId) || attRes.attempts?.find((entry) => entry.name === a.filename);
                   const status = attempt?.status ?? (failed ? "failed" : "attempted");
                   attachmentResults.push({
-                    itemId: a.filename,
-                    ok: !failed && attRes.attached.includes(a.filename) && status === "verified",
+                    itemId: attachmentId,
+                    ok: !failed && (attRes.attachedIds?.includes(attachmentId) ?? attRes.attached.includes(a.filename)) && status === "verified",
                     status,
                     message:
                       failed?.error ??
@@ -640,6 +653,7 @@ export default defineContentScript({
                   });
                 }
                 if (!attRes.ok && attRes.error) warnings.push(attRes.error);
+                if (attRes.duplicateCount) warnings.push(`The destination reported ${attRes.duplicateCount} unexpected duplicate attachment acknowledgement(s).`);
                 if (attRes.preserved)
                   warnings.push(
                     `Preserved ${attRes.preserved} attachment(s) already present in the destination composer.`,
@@ -683,7 +697,7 @@ export default defineContentScript({
               : (!textOk
                   ? (insert.error ?? 'Text insertion failed.')
                   : (attachmentsOk ? undefined : attachmentError));
-            sendResponse({
+            finishResponse({
               operationId: payload.operationId,
               ok,
               platform: adapter.id,
@@ -693,7 +707,7 @@ export default defineContentScript({
               error,
             });
           } catch (e) {
-            sendResponse({
+            finishResponse({
               operationId: payload.operationId,
               ok: false,
               platform: adapter.id,

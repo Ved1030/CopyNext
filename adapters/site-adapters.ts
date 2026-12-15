@@ -3,6 +3,7 @@ import { genericAdapter } from './generic.adapter';
 import type { PlatformAdapter } from './platform-adapter';
 import { resolveComposerForPlatform } from './composer-resolver';
 import { attachFilesWithCapabilities } from './attachment-engine';
+import type { AttachmentTransferContext } from './attachment-engine';
 
 function makeSiteAdapter(cfg: { id: PlatformAdapter['id']; label: string; hosts: string[] | ((hostname: string) => boolean); extractConversation?: PlatformAdapter['extractConversation'] }): PlatformAdapter {
   return {
@@ -24,7 +25,7 @@ function makeSiteAdapter(cfg: { id: PlatformAdapter['id']; label: string; hosts:
     async insertText(text, mode) {
       return insertComposerText(() => this.detectEditor(), text, mode);
     },
-    async attachFiles(files: File[]) { return attachFilesWithCapabilities(this.detectEditor(), files); },
+    async attachFiles(files: File[], context?: AttachmentTransferContext) { return attachFilesWithCapabilities(this.detectEditor(), files, document, context); },
     extractConversation: cfg.extractConversation,
   };
 }
