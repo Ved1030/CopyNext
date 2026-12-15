@@ -1,6 +1,5 @@
-import { Copy } from 'lucide-react';
-import { cn } from '../ui/primitives';
-import { Button } from '../ui/primitives';
+﻿import { Copy } from 'lucide-react';
+import { cn, Button } from '../ui/primitives';
 
 interface TransferFooterProps {
   selectedCount: number;
@@ -20,117 +19,41 @@ interface TransferFooterProps {
   transferResult?: string | null;
 }
 
-export function TransferFooter({
-  selectedCount,
-  platformLabel,
-  mode,
-  onModeChange,
-  isTransferring,
-  canTransfer,
-  isRestricted,
-  noDestination,
-  manualDestMode,
-  manualDestError,
-  onTransfer,
-  onCopySelectedText,
-  onManualDestSelect,
-  onCancelManualDest,
-  transferResult,
-}: TransferFooterProps) {
+export function TransferFooter(props: TransferFooterProps) {
+  const { selectedCount, platformLabel, mode, onModeChange, isTransferring, canTransfer, isRestricted, noDestination, manualDestMode, manualDestError, onTransfer, onCopySelectedText, onManualDestSelect, onCancelManualDest, transferResult } = props;
   if (selectedCount === 0) return null;
-
   return (
-    <footer className={cn(
-      'border-t border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 sticky bottom-0 z-10 flex-shrink-0',
-    )}>
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-[var(--color-text-secondary)]">
-              {selectedCount} item{selectedCount === 1 ? '' : 's'} selected
-            </span>
-            <span className="text-[var(--color-text-secondary)]">Only checked items transfer</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <label className="flex items-center gap-1 cursor-pointer">
-              <input
-                type="radio"
-                name="transfer-mode"
-                checked={mode === 'append'}
-                onChange={() => onModeChange('append')}
-                className="text-[var(--color-accent)]"
-              />
-              Append
-            </label>
-            <label className="flex items-center gap-1 cursor-pointer">
-              <input
-                type="radio"
-                name="transfer-mode"
-                checked={mode === 'replace'}
-                onChange={() => onModeChange('replace')}
-                className="text-[var(--color-accent)]"
-              />
-              Replace
-            </label>
+    <footer className="shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3">
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 text-[12px] leading-[1.5] text-[var(--color-text-secondary)]"><span className="font-medium text-[var(--color-text)]">{selectedCount}</span> selected</div>
+          <div className="inline-flex shrink-0 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] p-0.5">
+            {(['append', 'replace'] as const).map((m) => (
+              <button key={m} type="button" onClick={() => onModeChange(m)} className={cn('h-8 min-w-[72px] rounded-[4px] px-3 text-[12px] font-medium transition-colors', mode === m ? 'bg-[var(--color-surface)] text-[var(--color-text)] shadow-sm' : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text)]')}>
+                {m === 'append' ? 'Append' : 'Replace'}
+              </button>
+            ))}
           </div>
         </div>
 
-        <Button
-          className="w-full"
-          onClick={onTransfer}
-          disabled={isTransferring || !canTransfer || isRestricted}
-        >
-          {isTransferring
-            ? 'Transferring…'
-            : `Transfer ${selectedCount} item${selectedCount === 1 ? '' : 's'} to ${platformLabel}`}
+        <Button size="lg" className="w-full" onClick={onTransfer} disabled={isTransferring || !canTransfer || isRestricted} loading={isTransferring}>
+          {isTransferring ? 'Transferring...' : `Transfer to ${platformLabel}`}
         </Button>
 
-        {isRestricted && (
-          <div className="text-xs text-[var(--color-text-secondary)] text-center">
-            Direct transfer unavailable on this browser page.
-          </div>
-        )}
-
-        {noDestination && (
-          <div className="space-y-2">
-            <div className="text-xs text-[var(--color-text-secondary)] text-center">
-              No supported editor or file input detected automatically.
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full"
-              onClick={onManualDestSelect}
-              disabled={manualDestMode || isTransferring}
-            >
-              {manualDestMode ? 'Cancel selection' : 'Choose destination field'}
+        {isRestricted && <div className="text-[12px] leading-[1.5] text-[var(--color-text-secondary)]">Direct transfer is unavailable on this page. Copy selected text instead.</div>}
+        {noDestination && !isRestricted && (
+          <div className="flex items-center gap-2 rounded-[6px] border border-[var(--color-border)] bg-[var(--color-surface-elevated)] px-2.5 py-2">
+            <div className="min-w-0 flex-1 text-[12px] leading-[1.5] text-[var(--color-text-secondary)]">{manualDestError || 'No destination field detected.'}</div>
+            <Button variant="outline" size="sm" className="h-8 shrink-0 px-3" onClick={manualDestMode ? onCancelManualDest : onManualDestSelect} disabled={isTransferring}>
+              {manualDestMode ? 'Cancel' : 'Choose field'}
             </Button>
-            {manualDestError && (
-              <div className="text-xs text-[var(--color-danger)] text-center">
-                {manualDestError}
-              </div>
-            )}
           </div>
         )}
+        {manualDestError && !noDestination && <div className="text-[12px] leading-[1.5] text-[var(--color-danger)]">{manualDestError}</div>}
 
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={selectedCount === 0}
-            onClick={onCopySelectedText}
-          >
-            <Copy size={12} />Copy selected text
-          </Button>
-          {transferResult && (
-            <div className="text-xs text-[var(--color-text-secondary)] text-center flex-1">
-              {transferResult}
-            </div>
-          )}
-        </div>
-
-        <div className="text-[10px] text-[var(--color-text-secondary)] text-center">
-          Local-first. No cloud sync. Transfer shares selected content with the destination. Files may upload immediately; you submit prompts manually.
+        <div className="flex items-center gap-2">
+          <Button variant="ghost" size="sm" className="h-8 px-2 text-[12px]" disabled={selectedCount === 0} onClick={onCopySelectedText}><Copy size={14} />Copy selected text</Button>
+          {transferResult && <div className="min-w-0 flex-1 truncate text-right text-[12px] leading-[1.5] text-[var(--color-text-secondary)]" title={transferResult}>{transferResult}</div>}
         </div>
       </div>
     </footer>

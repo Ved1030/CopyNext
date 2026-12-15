@@ -1,4 +1,4 @@
-export function shouldBlockTransfer(args: { expectedTabId?: number; actualTabId?: number; expectedUrl?: string; actualUrl?: string }) {
+﻿export function shouldBlockTransfer(args: { expectedTabId?: number; actualTabId?: number; expectedUrl?: string; actualUrl?: string }) {
   if (args.expectedTabId && args.actualTabId && args.expectedTabId !== args.actualTabId) {
     return 'Active tab changed before transfer. Refresh destination and try again.';
   }

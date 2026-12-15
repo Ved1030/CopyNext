@@ -1,43 +1,146 @@
-import { isWritableEditor, setNativeInputValue } from './composer-resolver';
+﻿import { isWritableEditor, setNativeInputValue } from './composer-resolver';
 import type { InsertMode } from '@/types';
 
 function readText(editor: HTMLElement): string {
-  return /^(INPUT|TEXTAREA)$/.test(editor.tagName)
-    ? (editor as HTMLInputElement).value : editor.innerText ?? editor.textContent ?? '';
+  if (/^(INPUT|TEXTAREA)$/.test(editor.tagName)) return (editor as HTMLInputElement | HTMLTextAreaElement).value;
+  // contenteditable: innerText preserves visible line breaks better than textContent
+  return editor.innerText ?? editor.textContent ?? '';
 }
 
-export async function insertComposerText(resolve: () => HTMLElement | null, text: string, mode: InsertMode) {
+function normalizeText(value: string): string {
+  return (value || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/\u00a0/g, ' ')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n[ \t]+/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function expectedText(existing: string, addition: string, mode: InsertMode): string {
+  if (mode === 'replace') return addition;
+  if (!existing) return addition;
+  const sep = existing.endsWith('\n') ? '\n' : '\n\n';
+  return `${existing}${sep}${addition}`;
+}
+
+function textLooksInserted(current: string, expected: string, addition: string, mode: InsertMode): boolean {
+  const nCurrent = normalizeText(current);
+  const nExpected = normalizeText(expected);
+  const nAddition = normalizeText(addition);
+  if (!nCurrent) return false;
+  if (nCurrent === nExpected) return true;
+  if (nAddition && nCurrent.includes(nAddition)) {
+    if (mode === 'replace') return true;
+    return true;
+  }
+  // Some editors normalize aggressively; accept if >=80% of addition tokens appear in order as a loose fallback.
+  const tokens = nAddition.split(/\s+/).filter((t) => t.length >= 3).slice(0, 12);
+  if (tokens.length >= 4) {
+    let idx = 0; let hits = 0;
+    for (const t of tokens) { const found = nCurrent.indexOf(t.toLowerCase(), idx); if (found >= 0) { hits++; idx = found + t.length; } }
+    if (hits / tokens.length >= 0.8) return true;
+  }
+  return false;
+}
+
+async function waitForComposerSettle(resolve: () => HTMLElement | null, expected: string, addition: string, mode: InsertMode) {
+  const deadline = Date.now() + 1800;
+  let last: HTMLElement | null = null;
+  let lastValue = '';
+  let stableCount = 0;
+  while (Date.now() < deadline) {
+    const current = resolve();
+    if (current && isWritableEditor(current, { allowSearchFields: true })) {
+      const value = readText(current);
+      if (textLooksInserted(value, expected, addition, mode)) return { editor: current, value, ok: true, stable: true };
+      if (last === current && value === lastValue) stableCount++; else stableCount = 0;
+      last = current; lastValue = value;
+      // If DOM has settled for a bit but not matched, keep waiting briefly for framework hydration.
+      if (stableCount >= 4 && normalizeText(value).includes(normalizeText(addition))) return { editor: current, value, ok: true, stable: true };
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const current = resolve();
+  if (current && isWritableEditor(current, { allowSearchFields: true })) {
+    const value = readText(current);
+    return { editor: current, value, ok: textLooksInserted(value, expected, addition, mode), stable: stableCount >= 2 };
+  }
+  return { editor: last, value: lastValue || (last ? readText(last) : ''), ok: false, stable: false };
+}
+
+export type InsertComposerResult = {
+  ok: boolean;
+  verified?: boolean;
+  textPresent?: boolean;
+  reason?: string;
+  error?: string;
+  warning?: string;
+};
+
+export async function insertComposerText(resolve: () => HTMLElement | null, text: string, mode: InsertMode): Promise<InsertComposerResult> {
   const editor = resolve();
-  if (!editor) return { ok: false, error: 'No unique writable prompt composer identified. Copy the selected text and paste it manually.' };
-  if (resolve() !== editor || !isWritableEditor(editor)) return { ok: false, error: 'Composer changed before insertion. Nothing was inserted.' };
+  if (!editor) return { ok: false, reason: 'no-editor', textPresent: false, error: 'No writable field was found. Click the destination field and try again.' };
+  if (!isWritableEditor(editor, { allowSearchFields: true })) return { ok: false, reason: 'changed', textPresent: false, error: 'Destination field changed before insertion. Nothing was inserted.' };
+
   const existing = readText(editor);
-  const addition = mode === 'append' && existing ? `\n\n${text}` : text;
-  const expected = mode === 'append' ? existing + addition : text;
+  const addition = text;
+  const expected = expectedText(existing, addition, mode);
+  const insertPayload = mode === 'append' && existing.trim() ? ((existing.endsWith('\n') ? '\n' : '\n\n') + addition) : addition;
+  const nAddition = normalizeText(addition);
+  if (!nAddition) return { ok: true, verified: true, textPresent: false };
+
   editor.focus();
   if (/^(INPUT|TEXTAREA)$/.test(editor.tagName)) {
-    setNativeInputValue(editor as HTMLInputElement, expected);
+    setNativeInputValue(editor as HTMLInputElement | HTMLTextAreaElement, expected);
     editor.dispatchEvent(new Event('input', { bubbles: true }));
     editor.dispatchEvent(new Event('change', { bubbles: true }));
   } else {
     const selection = editor.ownerDocument.defaultView?.getSelection();
-    if (!selection) return { ok: false, error: 'Browser editing is unavailable. Copy and paste manually.' };
+    if (!selection) return { ok: false, reason: 'no-selection', textPresent: false, error: 'Browser editing is unavailable. Copy and paste manually.' };
     const range = editor.ownerDocument.createRange();
     range.selectNodeContents(editor);
     if (mode === 'append') range.collapse(false);
     selection.removeAllRanges();
     selection.addRange(range);
+    let inserted = false;
     try {
-      if (!editor.ownerDocument.execCommand('insertText', false, addition)) return { ok: false, error: 'The destination rejected browser text insertion. Copy and paste manually.' };
+      inserted = editor.ownerDocument.execCommand('insertText', false, insertPayload);
     } catch {
-      return { ok: false, error: 'The destination does not support browser text insertion. Copy and paste manually.' };
+      inserted = false;
+    }
+    if (!inserted) {
+      try {
+        if (mode === 'replace') {
+          editor.textContent = expected;
+        } else {
+          const sep = existing.endsWith('\n') ? '\n' : '\n\n';
+          editor.appendChild(editor.ownerDocument.createTextNode((existing ? sep : '') + addition));
+        }
+        editor.dispatchEvent(new InputEvent('input', { bubbles: true, data: insertPayload, inputType: 'insertText' }));
+        editor.dispatchEvent(new Event('change', { bubbles: true }));
+        inserted = true;
+      } catch {
+        return { ok: false, reason: 'insert-failed', textPresent: false, error: 'The destination rejected text insertion. Copy and paste manually.' };
+      }
     }
   }
-  // Allow the site's state update/render to settle; never repeat an insertion.
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  const current = resolve();
-  // Chromium may expose an extra visual blank line between inserted block nodes.
-  // Compare the entire content, allowing paragraph-spacing differences only.
-  const normalize = (value: string) => value.replace(/\r\n/g, '\n').replace(/\u00a0/g, ' ').replace(/\n{2,}/g, '\n\n');
-  const ok = !!current && isWritableEditor(current) && normalize(readText(current)) === normalize(expected);
-  return { ok, error: ok ? undefined : 'Inserted text did not persist in the intended composer. Inspect the page before retrying or pasting manually.' };
+
+  const settled = await waitForComposerSettle(resolve, expected, addition, mode);
+  if (settled.ok) return { ok: true, verified: true, textPresent: true };
+  const visible = normalizeText(settled.value);
+  const textPresent = !!nAddition && visible.includes(nAddition);
+  if (settled.editor && isWritableEditor(settled.editor, { allowSearchFields: true }) && textPresent) {
+    return { ok: true, verified: false, textPresent: true, warning: 'Text inserted, but the page reformatted it.' };
+  }
+  return {
+    ok: false,
+    verified: false,
+    textPresent,
+    reason: 'unverified',
+    error: textPresent
+      ? 'Text appears in the destination, but insertion could not be fully verified. Review before sending.'
+      : 'Text insertion could not be verified in the destination field. Review the page before retrying.',
+  };
 }

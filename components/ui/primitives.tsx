@@ -26,20 +26,20 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({
     <button
       ref={ref}
       className={cn(
-        'inline-flex items-center justify-center gap-2 font-medium transition-colors',
+        'inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-[var(--radius-md)] border font-medium transition-colors',
         'disabled:opacity-50 disabled:pointer-events-none',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-accent)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-bg)]',
-        size === 'xs' && 'h-7 px-2 text-xs',
-        size === 'sm' && 'h-8 px-3 text-sm',
-        size === 'md' && 'h-9 px-4 text-base',
-        size === 'lg' && 'h-10 px-5 text-base',
-        size === 'icon' && 'h-8 w-8 p-0',
-        variant === 'primary' && 'bg-[var(--color-accent)] text-white border-transparent hover:bg-[var(--color-accent-hover)]',
-        variant === 'secondary' && 'bg-[var(--color-surface-elevated)] text-[var(--color-text)] border-[var(--color-border)] hover:bg-[var(--color-border)]',
+        size === 'xs' && 'h-8 px-2.5 text-[11px]',
+        size === 'sm' && 'h-8 px-3 text-[12px]',
+        size === 'md' && 'h-[40px] px-4 text-[13px]',
+        size === 'lg' && 'h-[42px] px-5 text-[13px] font-semibold',
+        size === 'icon' && 'h-8 w-8 shrink-0 p-0',
+        variant === 'primary' && 'bg-[var(--color-primary)] text-white border-[var(--color-primary)] hover:bg-[var(--color-primary-hover)] hover:border-[var(--color-primary-hover)]',
+        variant === 'secondary' && 'bg-[var(--color-surface)] text-[var(--color-text)] border-[var(--color-border)] hover:bg-[var(--color-surface-elevated)]',
         variant === 'outline' && 'bg-transparent text-[var(--color-text)] border-[var(--color-border)] hover:bg-[var(--color-surface-elevated)]',
         variant === 'ghost' && 'bg-transparent text-[var(--color-text)] border-transparent hover:bg-[var(--color-surface-elevated)]',
-        variant === 'danger' && 'bg-[var(--color-danger)] text-white border-transparent hover:opacity-90',
-        variant === 'success' && 'bg-[var(--color-success)] text-white border-transparent hover:opacity-90',
+        variant === 'danger' && 'bg-[var(--color-danger-soft)] text-[var(--color-danger)] border-[var(--color-danger)]/20 hover:bg-[var(--color-danger)]/10',
+        variant === 'success' && 'bg-[var(--color-primary)] text-white border-[var(--color-primary)] hover:bg-[var(--color-primary-hover)]',
         isDisabled && 'cursor-not-allowed',
         className,
       )}
@@ -66,7 +66,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
   <input
     ref={ref}
     className={cn(
-      'w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-base',
+      'flex h-[40px] w-full min-w-0 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] leading-[1.5]',
       'placeholder:text-[var(--color-text-secondary)]',
       'focus:ring-2 focus:ring-[var(--color-accent)] focus:border-transparent focus:outline-none',
       'disabled:opacity-50 disabled:cursor-not-allowed',
@@ -86,12 +86,12 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   <textarea
     ref={ref}
     className={cn(
-      'w-full rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-base',
+      'flex w-full min-w-0 rounded-[var(--radius-md)] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-[13px] leading-[1.5]',
       'placeholder:text-[var(--color-text-secondary)]',
       'focus:ring-2 focus:ring-[var(--color-accent)] focus:border-transparent focus:outline-none',
       'disabled:opacity-50 disabled:cursor-not-allowed',
       'transition-colors duration-120',
-      'resize-y min-h-[60px]',
+      'resize-y min-h-[72px]',
       className,
     )}
     {...props}

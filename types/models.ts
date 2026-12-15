@@ -1,4 +1,4 @@
-﻿export type PlatformId = 'chatgpt' | 'claude' | 'gemini' | 'deepseek' | 'google' | 'generic';
+﻿export type PlatformId = 'chatgpt' | 'claude' | 'gemini' | 'deepseek' | 'google' | 'lovable' | 'generic';
 
 export type ItemType =
   | 'text'
@@ -22,7 +22,6 @@ export interface Collection {
   createdAt: number;
   updatedAt: number;
 }
-
 export interface CollectionItem {
   id: string;
   collectionId: string;
@@ -37,7 +36,6 @@ export interface CollectionItem {
   createdAt: number;
   updatedAt: number;
 }
-
 export interface Attachment {
   id: string;
   itemId: string;
@@ -138,7 +136,7 @@ export interface TransferTargetInfo {
 }
 
 export interface TransferItemResult {
-  status?: 'attempted' | 'verified' | 'failed';
+  status?: 'attempted' | 'verified' | 'pending' | 'failed';
   itemId: string;
   ok: boolean;
   message: string;

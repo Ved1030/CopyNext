@@ -15,7 +15,7 @@ export interface PlatformAdapter {
   getCapabilities(): AdapterCapabilities;
   detectEditor(): HTMLElement | null;
   insertText(text: string, mode: 'append' | 'replace'): Promise<{ ok: boolean; error?: string }>;
-  attachFiles(files: File[]): Promise<{ ok: boolean; attached: string[]; failed: Array<{ name: string; error: string }>; preserved?: number; error?: string }>;
+  attachFiles(files: File[]): Promise<{ ok: boolean; attached: string[]; failed: Array<{ name: string; error: string }>; attempts?: Array<{ name: string; status: 'attempted' | 'verified' | 'pending' | 'failed'; error?: string }>; preserved?: number; error?: string }>;
   extractConversation?(): ConversationCaptureResult;
 }
 

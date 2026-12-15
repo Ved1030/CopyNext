@@ -1,7 +1,5 @@
-import { ShieldCheck, Trash2, Sun, Moon, Monitor, X } from 'lucide-react';
-import { cn } from '../ui/primitives';
+﻿import { ShieldCheck, Trash2, Sun, Moon, Monitor, X } from 'lucide-react';
 import { Button } from '../ui/primitives';
-import { Card } from '../ui/primitives';
 import { BrandMark, BrandWordmark } from '../brand/BrandLogo';
 import { formatBytes } from '../../utils';
 
@@ -13,81 +11,66 @@ interface SettingsPanelProps {
 }
 
 export function SettingsPanel({ storage, onClose, onClearAll, theme }: SettingsPanelProps) {
-  const { dark, system, setTheme } = theme;
-
+  const { system, setTheme } = theme;
   return (
-    <Card className="p-3 space-y-4" variant="elevated">
-      <div className="flex items-center justify-between">
-        <div className="text-sm font-medium">Settings</div>
-        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close settings">
-          <X size={14} />
-        </Button>
+    <div className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)]">
+      <div className="flex items-center justify-between border-b border-[var(--color-border)] px-4 py-3">
+        <div>
+          <div className="text-[14px] font-semibold text-[var(--color-text)]">Settings</div>
+          <div className="text-[12px] text-[var(--color-text-secondary)]">Local-only preferences and storage.</div>
+        </div>
+        <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close settings"><X size={15} /></Button>
       </div>
 
-      <div className="space-y-3 pt-2 border-t border-[var(--color-border)]">
-        <div className="text-xs font-medium text-[var(--color-text-secondary)] uppercase tracking-wide">Appearance</div>
-        <div className="flex gap-2">
-          <Button variant={system === 'light' ? 'primary' : 'outline'} size="sm" onClick={() => setTheme('light')}>
-            <Sun size={13} />Light
-          </Button>
-          <Button variant={system === 'dark' ? 'primary' : 'outline'} size="sm" onClick={() => setTheme('dark')}>
-            <Moon size={13} />Dark
-          </Button>
-          <Button variant={system === 'system' ? 'primary' : 'outline'} size="sm" onClick={() => setTheme('system')}>
-            <Monitor size={13} />System
-          </Button>
-        </div>
-      </div>
-
-      <div className="space-y-3 pt-2 border-t border-[var(--color-border)]">
-        <div className="text-xs font-medium text-[var(--color-text-secondary)] uppercase tracking-wide">Transfer</div>
-        <div className="text-xs text-[var(--color-text-secondary)] space-y-1">
-          <div>Metadata options remain disabled by default for clean transfers.</div>
-          <div>Attachments transfer as actual files, not filenames.</div>
-          <div>Prompt submission is always manual.</div>
-        </div>
-      </div>
-
-      <div className="space-y-3 pt-2 border-t border-[var(--color-border)]">
-        <div className="text-xs font-medium text-[var(--color-text-secondary)] uppercase tracking-wide">Storage</div>
-        <div className="text-xs text-[var(--color-text-secondary)] space-y-1">
-          <div>Collections: {storage?.collections ?? 0} · Items: {storage?.items ?? 0} · Attachments: {storage?.attachments ?? 0}</div>
-          <div>Local storage: {storage ? formatBytes(storage.bytes) : '...'}</div>
-          <div>Data is stored locally in your browser (IndexedDB). Not encrypted or synced.</div>
-        </div>
-        <div className="flex gap-2 pt-2">
-          <Button variant="danger" size="sm" onClick={onClearAll}>
-            <Trash2 size={12} />Clear local data
-          </Button>
-        </div>
-      </div>
-
-      <div className="space-y-3 pt-2 border-t border-[var(--color-border)]">
-        <div className="text-xs font-medium text-[var(--color-text-secondary)] uppercase tracking-wide">Privacy</div>
-        <div className="text-xs text-[var(--color-text-secondary)] space-y-1">
-          <div className="flex items-center gap-1.5">
-            <ShieldCheck size={12} className="shrink-0 text-[var(--color-success)]" />
-            Your content stays in your browser.
+      <div className="space-y-4 px-4 py-4">
+        <section className="space-y-2">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--color-text-secondary)]">Appearance</div>
+          <div className="flex flex-wrap gap-2">
+            <Button variant={system === 'light' ? 'primary' : 'outline'} size="sm" onClick={() => setTheme('light')}><Sun size={13} />Light</Button>
+            <Button variant={system === 'dark' ? 'primary' : 'outline'} size="sm" onClick={() => setTheme('dark')}><Moon size={13} />Dark</Button>
+            <Button variant={system === 'system' ? 'primary' : 'outline'} size="sm" onClick={() => setTheme('system')}><Monitor size={13} />System</Button>
           </div>
-          <div>No account, backend, or cloud sync required.</div>
-          <div>Content is transferred only through explicit user action.</div>
-          <div>Destination websites may upload attachments immediately when inserted.</div>
-          <div>Prompt submission remains your responsibility.</div>
-        </div>
-      </div>
+        </section>
 
-      <div className="space-y-2 pt-2 border-t border-[var(--color-border)]">
-        <div className="flex items-center gap-3">
+        <section className="space-y-2 border-t border-[var(--color-border)] pt-4">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--color-text-secondary)]">Transfer</div>
+          <div className="space-y-1 text-[12px] leading-5 text-[var(--color-text-secondary)]">
+            <div>Metadata is off by default for clean transfers.</div>
+            <div>Attachments transfer as real files, not filenames.</div>
+            <div>Prompt submission is always manual.</div>
+          </div>
+        </section>
+
+        <section className="space-y-2 border-t border-[var(--color-border)] pt-4">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--color-text-secondary)]">Storage</div>
+          <div className="grid grid-cols-2 gap-2 text-[12px]">
+            <div className="rounded-[8px] bg-[var(--color-surface-elevated)] px-3 py-2"><div className="text-[var(--color-text-secondary)]">Collections</div><div className="font-medium text-[var(--color-text)]">{storage?.collections ?? 0}</div></div>
+            <div className="rounded-[8px] bg-[var(--color-surface-elevated)] px-3 py-2"><div className="text-[var(--color-text-secondary)]">Items</div><div className="font-medium text-[var(--color-text)]">{storage?.items ?? 0}</div></div>
+            <div className="rounded-[8px] bg-[var(--color-surface-elevated)] px-3 py-2"><div className="text-[var(--color-text-secondary)]">Attachments</div><div className="font-medium text-[var(--color-text)]">{storage?.attachments ?? 0}</div></div>
+            <div className="rounded-[8px] bg-[var(--color-surface-elevated)] px-3 py-2"><div className="text-[var(--color-text-secondary)]">Local data</div><div className="font-medium text-[var(--color-text)]">{storage ? formatBytes(storage.bytes) : '...'}</div></div>
+          </div>
+          <p className="text-[12px] leading-5 text-[var(--color-text-secondary)]">Data is stored locally in your browser (IndexedDB). It is not encrypted or synced.</p>
+          <Button variant="danger" size="sm" onClick={onClearAll}><Trash2 size={12} />Clear local data</Button>
+        </section>
+
+        <section className="space-y-2 border-t border-[var(--color-border)] pt-4">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--color-text-secondary)]">Privacy</div>
+          <div className="space-y-1 text-[12px] leading-5 text-[var(--color-text-secondary)]">
+            <div className="flex items-center gap-1.5 text-[var(--color-text)]"><ShieldCheck size={13} className="text-[var(--color-success)]" />Your content stays in your browser.</div>
+            <div>No account, backend, or cloud sync.</div>
+            <div>Content is transferred only when you take an action.</div>
+            <div>Destination websites may upload attachments immediately after insertion.</div>
+          </div>
+        </section>
+
+        <section className="flex items-center gap-3 border-t border-[var(--color-border)] pt-4">
           <BrandMark size={36} />
           <div>
-            <div className="font-semibold">
-              <BrandWordmark />
-            </div>
-            <div className="text-xs text-[var(--color-text-secondary)]">Copy anything. Paste anywhere.</div>
-            <div className="text-xs text-[var(--color-text-secondary)] mt-1">Version from manifest</div>
+            <div className="font-semibold"><BrandWordmark /></div>
+            <div className="text-[12px] text-[var(--color-text-secondary)]">Copy anything. Paste anywhere.</div>
           </div>
-        </div>
+        </section>
       </div>
-    </Card>
+    </div>
   );
 }

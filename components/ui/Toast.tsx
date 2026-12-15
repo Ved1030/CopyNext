@@ -1,122 +1,69 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { X, CheckCircle, AlertTriangle, AlertCircle, Info } from 'lucide-react';
 import { cn } from './primitives';
 
-interface Toast {
-  id: string;
-  message: string;
-  type: 'success' | 'error' | 'warning' | 'info';
-  duration?: number;
+type ToastType = 'success' | 'error' | 'warning' | 'info';
+interface Toast { id: string; message: string; type: ToastType; duration?: number; }
+interface ToastProps extends Toast { onClose: (id: string) => void; }
+
+let toastState: Toast[] = [];
+const listeners = new Set<() => void>();
+function emit() { listeners.forEach((l) => l()); }
+function subscribe(listener: () => void) { listeners.add(listener); return () => listeners.delete(listener); }
+function getSnapshot() { return toastState; }
+function closeToast(id: string) { toastState = toastState.filter((t) => t.id !== id); emit(); }
+function showToast(message: string, type: ToastType = 'info', duration = type === 'error' ? 5000 : 2800) {
+  const id = Math.random().toString(36).slice(2, 9);
+  toastState = [...toastState.filter((t) => t.message !== message || t.type !== type), { id, message, type, duration }];
+  emit();
+  return id;
 }
 
-interface ToastProps extends Toast {
-  onClose: (id: string) => void;
-}
-
-function ToastItem({ id, message, type, duration = 4000, onClose }: ToastProps) {
+function ToastItem({ id, message, type, duration = 3200, onClose }: ToastProps) {
   const icons = {
-    success: <CheckCircle size={16} className="text-[var(--color-success)]" />,
-    error: <AlertCircle size={16} className="text-[var(--color-danger)]" />,
-    warning: <AlertTriangle size={16} className="text-[var(--color-warning)]" />,
-    info: <Info size={16} className="text-[var(--color-accent)]" />,
+    success: <CheckCircle size={15} className="shrink-0 text-[var(--color-success)]" />,
+    error: <AlertCircle size={15} className="shrink-0 text-[var(--color-danger)]" />,
+    warning: <AlertTriangle size={15} className="shrink-0 text-[var(--color-warning)]" />,
+    info: <Info size={15} className="shrink-0 text-[var(--color-accent)]" />,
   };
-
   useEffect(() => {
+    if (!duration) return;
     const timer = setTimeout(() => onClose(id), duration);
     return () => clearTimeout(timer);
   }, [id, duration, onClose]);
-
   return (
-    <div
-      className={cn(
-        'flex items-start gap-3 p-3 rounded-[var(--radius-lg)] border shadow-[var(--shadow-lg)]',
-        'animate-slide-in-from-bottom',
-        'min-w-[280px] max-w-[400px]',
-        type === 'success' && 'bg-[var(--color-success-soft)] border-[var(--color-accent-border)] text-[var(--color-success)]',
-        type === 'error' && 'bg-[var(--color-danger-soft)] border-[var(--color-danger)] text-[var(--color-danger)]',
-        type === 'warning' && 'bg-[var(--color-warning-soft)] border-[var(--color-warning)] text-[var(--color-warning)]',
-        type === 'info' && 'bg-[var(--color-accent-soft)] border-[var(--color-accent-border)] text-[var(--color-accent)]',
-      )}
-      role="alert"
-      aria-live="polite"
-    >
+    <div className={cn('pointer-events-auto flex items-start gap-2.5 rounded-[10px] border px-3 py-2.5 shadow-[var(--shadow-md)] animate-slide-in-from-bottom',
+      type === 'success' && 'bg-[var(--color-surface)] border-[var(--color-accent-border)] text-[var(--color-text)]',
+      type === 'error' && 'bg-[var(--color-surface)] border-[var(--color-danger)]/30 text-[var(--color-text)]',
+      type === 'warning' && 'bg-[var(--color-surface)] border-[var(--color-warning)]/30 text-[var(--color-text)]',
+      type === 'info' && 'bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text)]',
+    )} role={type === 'error' ? 'alert' : 'status'} aria-live="polite">
       {icons[type]}
-      <div className="flex-1 min-w-0">
-        <p className="text-sm">{message}</p>
-      </div>
-      <button
-        onClick={() => onClose(id)}
-        className={cn(
-          'p-1 rounded-[var(--radius-md)] transition-colors shrink-0',
-          'hover:bg-black/10 hover:text-current',
-          type === 'success' && 'text-[var(--color-success)]',
-          type === 'error' && 'text-[var(--color-danger)]',
-          type === 'warning' && 'text-[var(--color-warning)]',
-          type === 'info' && 'text-[var(--color-accent)]',
-        )}
-        aria-label="Dismiss"
-      >
-        <X size={14} />
-      </button>
+      <p className="min-w-0 flex-1 text-[12px] leading-5 text-[var(--color-text)]">{message}</p>
+      <button onClick={() => onClose(id)} className="shrink-0 rounded p-0.5 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-elevated)] hover:text-[var(--color-text)]" aria-label="Dismiss"><X size={14} /></button>
     </div>
   );
 }
 
-interface ToasterProps {
-  toasts: Toast[];
-  onClose: (id: string) => void;
-}
-
-function Toaster({ toasts, onClose }: ToasterProps) {
-  if (toasts.length === 0) return null;
-
+export function Toaster() {
+  const toasts = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  if (typeof document === 'undefined' || toasts.length === 0) return null;
   return createPortal(
-    <div
-      className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none"
-      style={{ maxWidth: '420px' }}
-    >
-      {toasts.map((toast) => (
-        <div key={toast.id} className="pointer-events-auto">
-          <ToastItem {...toast} onClose={onClose} />
-        </div>
-      ))}
+    <div className="pointer-events-none fixed inset-x-3 bottom-3 z-[120] flex flex-col items-stretch gap-2">
+      {toasts.map((toast) => <ToastItem key={toast.id} {...toast} onClose={closeToast} />)}
     </div>,
-    document.body
+    document.body,
   );
 }
 
-interface UseToastReturn {
-  toasts: Toast[];
-  showToast: (message: string, type?: Toast['type'], duration?: number) => string;
-  closeToast: (id: string) => void;
+export function useToast() {
+  return { showToast, closeToast };
 }
 
-export function useToast(): UseToastReturn {
-  const [toasts, setToasts] = useState<Toast[]>([]);
-
-  const showToast = useCallback((message: string, type: Toast['type'] = 'info', duration = 4000) => {
-    const id = Math.random().toString(36).slice(2, 9);
-    setToasts((prev) => [...prev, { id, message, type, duration }]);
-    return id;
-  }, []);
-
-  const closeToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  }, []);
-
-  return { toasts, showToast, closeToast };
-}
-
+// Back-compat no-op provider
 export function ToasterProvider({ children }: { children: React.ReactNode }) {
-  const { toasts, closeToast } = useToast();
-
-  return (
-    <>
-      {children}
-      <Toaster toasts={toasts} onClose={closeToast} />
-    </>
-  );
+  return <>{children}</>;
 }
 
 export { X, CheckCircle, AlertTriangle, AlertCircle, Info };

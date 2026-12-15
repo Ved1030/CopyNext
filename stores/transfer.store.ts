@@ -1,16 +1,15 @@
-import { create } from 'zustand';
-import type { TransferFormatOptions } from '@/types';
+﻿import { create } from 'zustand';
 
 interface TransferState {
   mode: 'append' | 'replace';
   format: 'original' | 'formatted' | 'markdown';
-  formatOptions: TransferFormatOptions;
+  formatOptions: { includeSourceTitle: boolean; includeSourceUrl: boolean; includeMessageRoles: boolean; includeAttachmentDescriptions: boolean; customContextInstruction: string; };
   selectedItemIds: Record<string, boolean>;
   isTransferring: boolean;
   lastResult: string | null;
   setMode: (m: 'append' | 'replace') => void;
   setFormat: (f: 'original' | 'formatted' | 'markdown') => void;
-  setFormatOptions: (patch: Partial<TransferFormatOptions>) => void;
+  setFormatOptions: (patch: Partial<TransferState['formatOptions']>) => void;
   toggleItem: (id: string) => void;
   clearSelection: () => void;
   selectAll: (itemIds: string[]) => void;
@@ -26,13 +25,7 @@ export function getSelectedItemIds(itemIds: string[], selectedItemIds: Record<st
 export const useTransferStore = create<TransferState>((set) => ({
   mode: 'append',
   format: 'original',
-  formatOptions: {
-    includeSourceTitle: false,
-    includeSourceUrl: false,
-    includeMessageRoles: false,
-    includeAttachmentDescriptions: false,
-    customContextInstruction: '',
-  },
+  formatOptions: { includeSourceTitle: false, includeSourceUrl: false, includeMessageRoles: false, includeAttachmentDescriptions: false, customContextInstruction: '' },
   selectedItemIds: {},
   isTransferring: false,
   lastResult: null,

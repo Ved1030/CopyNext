@@ -1,16 +1,20 @@
-import { browser } from "wxt/browser";
+﻿import { browser } from "wxt/browser";
 import { getAdapterForUrl } from "@/adapters";
 import {
   inferFilenameFromUrl,
   guessMimeFromName,
 } from "@/adapters/conversation-extractor";
+import { installFocusTracking, isWritableEditor, rememberFocusedEditor, resolveComposerForPlatform } from "@/adapters/composer-resolver";
 import { CONNECTION_PROTOCOL } from "@/services/connection";
 import { dataBase64ToBlob } from "@/utils";
 import type { CapturePayload } from "@/types";
 import { createSelectionConverter } from "@/utils/selection-markdown";
+import { detectDestinationCapabilities } from "@/adapters/capability-engine";
+import { getTransferDiagnostics } from "@/adapters/transfer-diagnostics";
 
 const turndown = createSelectionConverter();
 let activeTransferOperationId: string | null = null;
+let lastValidEditor: HTMLElement | null = null;
 
 function selectionHtmlToMarkdown(
   savedRange?: Range | null,
@@ -384,12 +388,22 @@ export default defineContentScript({
 
       if (message.type === "GET_PLATFORM_INFO") {
         const caps = adapter.getCapabilities();
+        const destination = detectDestinationCapabilities(adapter.id);
         const info = {
           ok: true,
           platform: adapter.id,
           label: adapter.label,
-          canInsertText: caps.canInsertText,
-          canAttachFiles: caps.canAttachFiles,
+          canInsertText: caps.canInsertText && destination.writableText,
+          canAttachFiles: caps.canAttachFiles && destination.mechanisms.length > 0,
+          capabilities: {
+            richText: destination.richText,
+            fileInputs: destination.fileInputs.length,
+            attachmentControls: destination.attachmentControls.length,
+            dropZones: destination.dropZones.length,
+            acceptsImages: destination.acceptsImages,
+            acceptsDocuments: destination.acceptsDocuments,
+            acceptsMultiple: destination.acceptsMultiple,
+          },
           canCaptureConversation: caps.canCaptureConversation,
           url: location.href,
           title: document.title,
@@ -402,6 +416,12 @@ export default defineContentScript({
             canCaptureConversation: info.canCaptureConversation,
           });
         sendResponse(info);
+        return true;
+      }
+
+      if (message.type === "GET_TRANSFER_DIAGNOSTICS") {
+        if (!import.meta.env.DEV) { sendResponse({ ok: false, error: "Diagnostics are disabled in production builds." }); return true; }
+        sendResponse({ ok: true, diagnostics: getTransferDiagnostics(adapter.id) });
         return true;
       }
 
@@ -500,10 +520,7 @@ export default defineContentScript({
           }>;
           mode: "append" | "replace";
         };
-        if (
-          (payload.expectedUrl && payload.expectedUrl !== location.href) ||
-          (payload.expiresAt && Date.now() > payload.expiresAt)
-        ) {
+        if (payload.expiresAt && Date.now() > payload.expiresAt) {
           sendResponse({
             ok: false,
             operationId: payload.operationId,
@@ -511,10 +528,27 @@ export default defineContentScript({
             textInserted: false,
             attachments: [],
             warnings: [],
-            error:
-              "Destination changed or the transfer expired before insertion. Nothing was inserted.",
+            error: "Transfer expired before insertion. Nothing was inserted.",
           });
           return true;
+        }
+        if (payload.expectedUrl) {
+          try {
+            const expected = new URL(payload.expectedUrl);
+            const actual = new URL(location.href);
+            if (expected.origin !== actual.origin) {
+              sendResponse({
+                ok: false,
+                operationId: payload.operationId,
+                platform: adapter.id,
+                textInserted: false,
+                attachments: [],
+                warnings: [],
+                error: "Destination site changed before transfer. Nothing was inserted.",
+              });
+              return true;
+            }
+          } catch { /* ignore */ }
         }
         if (activeTransferOperationId) {
           sendResponse({
@@ -529,50 +563,57 @@ export default defineContentScript({
           return true;
         }
 
-        // Check for manually selected destination
+        // Resolve destination with priority: manual selection > last valid focused editor > adapter/platform resolver.
         const manualDest = (window as any).__cliprelayManualDest;
         let originalDetectEditor: (() => HTMLElement | null) | null = null;
-        if (
-          manualDest &&
-          manualDest.isConnected &&
-          isValidManualTarget(manualDest)
-        ) {
-          // Override adapter's detectEditor to return the manual destination
+        const allowSearchFields = adapter.id === 'generic' || adapter.id === 'google';
+        const remembered = (lastValidEditor && lastValidEditor.isConnected && isWritableEditor(lastValidEditor, { allowSearchFields })) ? lastValidEditor : null;
+        if (manualDest && manualDest.isConnected && isValidManualTarget(manualDest)) {
           originalDetectEditor = adapter.detectEditor;
           adapter.detectEditor = () => manualDest;
+          lastValidEditor = manualDest;
+        } else if (remembered) {
+          // Keep adapter detection first for platform-specific pages; fall back to remembered generic editor.
+          originalDetectEditor = adapter.detectEditor;
+          adapter.detectEditor = () => resolveComposerForPlatform(adapter.id as any, document, remembered) || remembered;
+        } else {
+          // Ensure generic pages can use focus-tracked resolver.
+          originalDetectEditor = adapter.detectEditor;
+          adapter.detectEditor = () => resolveComposerForPlatform(adapter.id as any, document, null);
         }
 
         activeTransferOperationId = payload.operationId;
         (async () => {
           try {
-            let insert: { ok: boolean; error?: string } = { ok: true };
-            if ((payload.text || "").trim().length > 0)
+            let insert: { ok: boolean; verified?: boolean; textPresent?: boolean; error?: string; warning?: string } = { ok: true, verified: true, textPresent: false };
+            const requestedText = (payload.text || "").trim().length > 0;
+            if (requestedText)
               insert = await adapter.insertText(payload.text, payload.mode);
             const warnings: string[] = [];
+            if (insert.warning) warnings.push(insert.warning);
             const attachmentResults: Array<{
               itemId: string;
               ok: boolean;
               message: string;
-              status?: "failed" | "attempted" | "verified";
+              status?: "failed" | "attempted" | "pending" | "verified";
             }> = [];
             if (payload.expectedUrl && payload.expectedUrl !== location.href) {
               sendResponse({
                 operationId: payload.operationId,
                 ok: false,
                 platform: adapter.id,
-                textInserted: !!payload.text && insert.ok,
+                textInserted: !!requestedText && (insert.ok || !!insert.textPresent),
                 attachments: [],
                 warnings,
                 error:
-                  "Destination changed during text insertion. No attachments were attempted.",
+                  "Destination changed during insertion. Review the page before retrying.",
               });
               return;
             }
-            if (!insert.ok && payload.attachments.length)
-              warnings.push(
-                "Attachments were not attempted because text insertion failed. Download and upload them manually.",
-              );
-            if (insert.ok && payload.attachments.length) {
+            // Text and attachments are independent. A verified destination remains
+            // safe for the second component even when the text framework rejects the first.
+            const canAttemptAttachments = payload.attachments.length > 0;
+            if (canAttemptAttachments) {
               const files = payload.attachments.map(
                 (a) =>
                   new File(
@@ -587,16 +628,15 @@ export default defineContentScript({
                   const failed = attRes.failed.find(
                     (f) => f.name === a.filename,
                   );
+                  const attempt = attRes.attempts?.find((entry) => entry.name === a.filename);
+                  const status = attempt?.status ?? (failed ? "failed" : "attempted");
                   attachmentResults.push({
                     itemId: a.filename,
-                    ok: !failed && attRes.attached.includes(a.filename),
-                    status:
-                      failed || !attRes.attached.includes(a.filename)
-                        ? "failed"
-                        : "attempted",
+                    ok: !failed && attRes.attached.includes(a.filename) && status === "verified",
+                    status,
                     message:
                       failed?.error ??
-                      "Insertion attempted (not verified uploaded).",
+                      (status === "verified" ? "Attachment acknowledged by the destination." : status === "pending" ? "Attachment accepted by the input; destination acknowledgement is pending." : "Insertion attempted; destination acknowledgement is unavailable."),
                   });
                 }
                 if (!attRes.ok && attRes.error) warnings.push(attRes.error);
@@ -604,9 +644,11 @@ export default defineContentScript({
                   warnings.push(
                     `Preserved ${attRes.preserved} attachment(s) already present in the destination composer.`,
                   );
-                warnings.push(
-                  "Destination sites may upload files immediately after insertion.",
-                );
+                if (attachmentResults.some((result) => result.status === "attempted" || result.status === "verified")) {
+                  warnings.push(
+                    "Destination sites may upload files immediately after insertion.",
+                  );
+                }
               } catch (e) {
                 const msg =
                   e instanceof Error ? e.message : "Attachment failed.";
@@ -619,15 +661,36 @@ export default defineContentScript({
                   });
               }
             }
+            const attachmentSuccessCount = attachmentResults.filter((a) => a.ok).length;
+            const textOk = !requestedText || !!insert.ok;
+            const attachmentsOk = attachmentResults.length === 0 || attachmentSuccessCount === attachmentResults.length;
+            const ok = !!(textOk && attachmentsOk);
+            if (requestedText && !insert.ok && insert.textPresent) {
+              warnings.push(insert.error || 'Text may be present but unverified. Review before sending.');
+            }
+            if (attachmentResults.length > 0 && attachmentSuccessCount > 0 && attachmentSuccessCount < attachmentResults.length) {
+              warnings.push('Some attachments were inserted; others failed.');
+            }
+            const hasExplicitAttachmentFailure = attachmentResults.some((result) => result.status === "failed");
+            const hasPendingAttachment = attachmentResults.some((result) => result.status === "pending" || result.status === "attempted");
+            const attachmentError = hasExplicitAttachmentFailure
+              ? 'Some attachments were rejected by the destination.'
+              : hasPendingAttachment
+                ? 'Attachment insertion was attempted, but destination acceptance could not yet be verified.'
+                : 'Some attachments could not be inserted.';
+            const error = ok
+              ? undefined
+              : (!textOk
+                  ? (insert.error ?? 'Text insertion failed.')
+                  : (attachmentsOk ? undefined : attachmentError));
             sendResponse({
               operationId: payload.operationId,
-              ok: insert.ok && attachmentResults.every((a) => a.ok),
+              ok,
               platform: adapter.id,
-              textInserted:
-                (payload.text || "").trim().length > 0 ? insert.ok : false,
+              textInserted: !!requestedText && (!!insert.ok || !!insert.textPresent),
               attachments: attachmentResults,
               warnings,
-              error: insert.error,
+              error,
             });
           } catch (e) {
             sendResponse({

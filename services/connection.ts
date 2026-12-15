@@ -4,8 +4,23 @@ export const CONNECTION_PROTOCOL = 2;
 const connecting = new Map<number, Promise<void>>();
 export function bounded<T>(task: Promise<T>, ms: number): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('ClipRelay operation timed out. No action was retried.')), ms);
-    task.then(resolve, reject).finally(() => clearTimeout(timer));
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      reject(new Error('ClipRelay operation timed out. No action was retried.'));
+    }, ms);
+    task.then((value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    }, (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(error);
+    });
   });
 }
 

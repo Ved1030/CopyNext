@@ -1,8 +1,8 @@
-import type { PlatformAdapter } from './platform-adapter';
+﻿import type { PlatformAdapter } from './platform-adapter';
 import { genericAdapter } from './generic.adapter';
-import { chatgptAdapter, claudeAdapter, deepseekAdapter, geminiAdapter, googleSearchAdapter } from './site-adapters';
+import { chatgptAdapter, claudeAdapter, deepseekAdapter, geminiAdapter, googleSearchAdapter, lovableAdapter } from './site-adapters';
 
-const adapters: PlatformAdapter[] = [chatgptAdapter, claudeAdapter, geminiAdapter, deepseekAdapter, googleSearchAdapter, genericAdapter];
+const adapters: PlatformAdapter[] = [chatgptAdapter, claudeAdapter, geminiAdapter, deepseekAdapter, googleSearchAdapter, lovableAdapter, genericAdapter];
 
 export function getAdapterForUrl(url: string | undefined): PlatformAdapter {
   if (!url) return genericAdapter;

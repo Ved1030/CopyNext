@@ -11,7 +11,7 @@ const activeTransfers = new Map<number, string>();
 
 export type ActivePlatformInfo = {
   ok: boolean;
-  platform: 'chatgpt' | 'claude' | 'gemini' | 'deepseek' | 'google' | 'generic';
+  platform: 'chatgpt' | 'claude' | 'gemini' | 'deepseek' | 'google' | 'lovable' | 'generic';
   label: string;
   canInsertText: boolean;
   canAttachFiles: boolean;

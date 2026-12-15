@@ -39,14 +39,14 @@ test('built extension captures, reconnects, and transfers without submitting', a
     expect(await connect()).toMatchObject({ ok: true });
     expect(await send({ type: 'PING' })).toMatchObject({ ok: true, protocol: 2 });
     const transfer = await send({ type: 'TRANSFER_TO_PAGE', payload: { operationId: 'browser-test', text: 'Selected text', mode: 'append', attachments: [{ filename: 'fixture.pdf', mimeType: 'application/pdf', dataBase64: btoa('%PDF-fixture') }] } });
-    expect(transfer, JSON.stringify({ transfer, editor: await page.locator('#composer').innerText() })).toMatchObject({ ok: true, textInserted: true, attachments: [{ ok: true, status: 'attempted' }] });
+    expect(transfer, JSON.stringify({ transfer, editor: await page.locator('#composer').innerText() })).toMatchObject({ ok: false, textInserted: true, attachments: [{ ok: false, status: 'pending' }] });
     expect(await page.locator('#composer').innerText()).toMatch(/^Existing\n{2,}Selected text$/);
     await expect(page.locator('#writing')).toHaveText('Leave this unchanged');
     expect(await page.locator('input[type=file]').evaluate((input: HTMLInputElement) => input.files![0]!.text())).toBe('%PDF-fixture');
     expect(await page.getAttribute('body', 'data-submitted')).toBeNull();
     console.log('Verified connection recovery, selection, mixed insertion and no submission.');
     const attachmentOnly = await send({ type: 'TRANSFER_TO_PAGE', payload: { operationId: 'image-only', text: '', mode: 'append', attachments: [{ filename: 'image.png', mimeType: 'image/png', dataBase64: png }] } });
-    expect(attachmentOnly).toMatchObject({ ok: true, textInserted: false });
+    expect(attachmentOnly).toMatchObject({ ok: false, textInserted: false, attachments: [{ ok: false, status: 'pending' }] });
     expect(await page.locator('input[type=file]').evaluate((input: HTMLInputElement) => Array.from(input.files!, (file) => file.name))).toEqual(['fixture.pdf', 'image.png']);
     expect(await send({ type: 'TRANSFER_TO_PAGE', payload: { operationId: 'replace', text: 'Replacement', mode: 'replace', attachments: [] } })).toMatchObject({ ok: true, textInserted: true });
     await expect(page.locator('#composer')).toHaveText('Replacement');

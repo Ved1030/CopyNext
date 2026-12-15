@@ -19,6 +19,10 @@ ClipRelay — Copy anything. Paste anywhere.
 - Conservative unique-composer resolution with updated ChatGPT/Claude/Gemini selectors, full-text persistence verification, scoped attachment insertion and attempted-upload reporting.
 - Existing database schemas retained; attachment hashing occurs before the storage transaction.
 - Manual reconnect button in side panel for forced content-script recovery.
+- Universal capability-based multimedia transfer: Generic and supported adapters share composer resolution, attachment discovery, binary reconstruction, insertion and verification.
+- Dynamic upload discovery across associated containers, open shadow roots and permitted same-origin iframe documents, with MIME/extension filtering and existing-file preservation.
+- Runtime stability: bounded connection timeouts no longer create orphan rejecting promise chains; one-shot reinjection remains serialized and transfer actions are not replayed automatically.
+- Privacy-safe development diagnostics are integrated through the transfer engine; the former ChatGPT-only diagnostic is removed.
 - Platform-specific file input detection for ChatGPT, Claude, Gemini, DeepSeek, Google Search with fallback search.
 - Bulk item selection: Select All, Deselect All, Delete All with confirmation.
 - Safe bulk deletion preserving other collections and shared attachments.
@@ -44,10 +48,9 @@ ClipRelay — Copy anything. Paste anywhere.
 
 ## Acceptance still outstanding
 
-- Obtain complete current ChatGPT/Gemini composer DOM evidence before adding new matching rules.
 - Verify new/existing/expanded ChatGPT, Claude, and Gemini composers, actual destination upload chips, and rich editor state on live sites.
 - Verify normal signed-in browser installation/reload, real side-panel focus transitions, restricted-page messaging and long streaming conversations.
-- Integration tests on controlled Chromium pages are separate from live-site acceptance. See PROGRESS.md for actual results.
+- Add live-site acceptance evidence where authenticated sessions and destination acknowledgement are available. Controlled Chromium tests do not establish universal compatibility.
 
 ## Excluded
 

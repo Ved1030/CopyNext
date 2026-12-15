@@ -1,229 +1,129 @@
-import { useEffect, useRef, useState } from 'react';
-import { FolderOpen, Plus, Search, Trash2, Copy, Pencil, X, ChevronDown } from 'lucide-react';
-import { cn } from '../ui/primitives';
-import { Button } from '../ui/primitives';
-import { Input } from '../ui/primitives';
-import { Dropdown, DropdownItem, DropdownSection, DropdownSeparator } from '../ui/Dropdown';
+﻿import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, Copy, FolderOpen, MoreHorizontal, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { cn, Button, Input } from '../ui/primitives';
 import { formatBytes } from '../../utils';
+import type { CollectionWithStats } from '@/types';
 
-interface CollectionWithStats {
-  id: string;
-  name: string;
-  description?: string;
-  itemCount: number;
-  attachmentCount: number;
-  totalBytes: number;
-  createdAt: number;
-  updatedAt: number;
-}
-
-interface CollectionSelectorProps {
+interface Props {
   collections: CollectionWithStats[];
   selectedCollectionId: string | null;
   onSelect: (id: string) => void;
   onCreate: () => void;
-  onRename: (id: string, name: string) => void;
-  onDuplicate: (id: string) => void;
-  onDelete: (id: string) => void;
+  onRename: (id: string, name: string) => Promise<void> | void;
+  onDuplicate: (id: string) => Promise<void> | void;
+  onDelete: (id: string) => Promise<void> | void;
   loading?: boolean;
-  searchValue: string;
-  onSearchChange: (value: string) => void;
 }
 
-export function CollectionSelector({
-  collections,
-  selectedCollectionId,
-  onSelect,
-  onCreate,
-  onRename,
-  onDuplicate,
-  onDelete,
-  loading,
-  searchValue,
-  onSearchChange,
-}: CollectionSelectorProps) {
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [newCollectionName, setNewCollectionName] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+export function CollectionSelector({ collections, selectedCollectionId, onSelect, onCreate, onRename, onDuplicate, onDelete, loading }: Props) {
+  const [open, setOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const [renameValue, setRenameValue] = useState('');
+  const rootRef = useRef<HTMLDivElement>(null);
+  const selected = collections.find((c) => c.id === selectedCollectionId) ?? null;
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return collections;
+    return collections.filter((c) => c.name.toLowerCase().includes(q));
+  }, [collections, query]);
 
-  const filteredCollections = collections.filter((c) =>
-    c.name.toLowerCase().includes(searchValue.toLowerCase()) ||
-    c.description?.toLowerCase().includes(searchValue.toLowerCase())
-  );
-
-  const selectedCollection = collections.find((c) => c.id === selectedCollectionId);
-
-  const handleCreateClick = () => {
-    setCreating(true);
-    setNewCollectionName('');
-    setCreateError(null);
-    // Close dropdown to show dialog
-    setDropdownOpen(false);
-  };
-
-  const handleCreateConfirm = async () => {
-    const name = newCollectionName.trim();
-    if (!name) {
-      setCreateError('Collection name cannot be empty');
-      return;
-    }
-    setCreateError(null);
-    setCreating(false);
-    onCreate(); // This will trigger the parent's create logic
-  };
-
-  const handleCreateCancel = () => {
-    setCreating(false);
-    setNewCollectionName('');
-    setCreateError(null);
-    setDropdownOpen(true);
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') handleCreateConfirm();
-    if (e.key === 'Escape') handleCreateCancel();
-  };
-
-  // Close dropdown on outside click
   useEffect(() => {
-    if (!dropdownOpen) return;
-    const handleClick = (e: MouseEvent) => {
-      if (triggerRef.current?.contains(e.target as Node)) return;
-      setDropdownOpen(false);
-    };
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [dropdownOpen]);
+    if (!open && !menuOpen) return;
+    const onDown = (e: MouseEvent) => { if (rootRef.current && !rootRef.current.contains(e.target as Node)) { setOpen(false); setMenuOpen(false); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); setMenuOpen(false); setRenaming(false); } };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open, menuOpen]);
 
-  const trigger = (
-    <Button
-      ref={triggerRef}
-      variant="outline"
-      size="sm"
-      className={cn('flex-1 justify-start gap-2 text-left min-w-0', dropdownOpen && 'ring-2 ring-[var(--color-accent)]')}
-      onClick={() => setDropdownOpen(!dropdownOpen)}
-      aria-expanded={dropdownOpen}
-      aria-haspopup="listbox"
-      disabled={loading}
-    >
-      <FolderOpen size={13} className="shrink-0" />
-      <span className="truncate flex-1">
-        {selectedCollection?.name || (collections.length === 0 ? 'No collections' : 'Select collection')}
-      </span>
-      <ChevronDown size={12} className={cn('shrink-0 transition-transform', dropdownOpen && 'rotate-180')} />
-    </Button>
-  );
+  useEffect(() => { if (!open) setQuery(''); }, [open]);
+  useEffect(() => { if (selected) setRenameValue(selected.name); }, [selected?.id, selected?.name]);
 
-  const dropdownContent = (
-    <div className="w-full max-w-xs">
-      <div className="p-2 border-b border-[var(--color-border)]">
-        <div className="relative mb-2">
-          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]" aria-hidden="true" />
-          <Input
-            value={searchValue}
-            onChange={(e) => onSearchChange(e.target.value)}
-            placeholder="Search collections..."
-            className="pl-8"
-            aria-label="Search collections"
-          />
+  const submitRename = async () => {
+    if (!selected) return;
+    const name = renameValue.trim();
+    if (!name || name === selected.name) { setRenaming(false); setRenameValue(selected.name); return; }
+    await onRename(selected.id, name);
+    setRenaming(false);
+  };
+
+  return (
+    <div ref={rootRef} className="space-y-2" data-collection-selector>
+      <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <button
+            type="button"
+            onClick={() => { setOpen((v) => !v); setMenuOpen(false); }}
+            className={cn('flex h-10 w-full items-center gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-left text-[13px] hover:bg-[var(--color-surface-elevated)]', open && 'ring-2 ring-[var(--color-accent)] ring-offset-1 ring-offset-[var(--color-bg)]')}
+            aria-haspopup="listbox"
+            aria-expanded={open}
+            disabled={loading}
+          >
+            <FolderOpen size={15} className="shrink-0 text-[var(--color-text-secondary)]" />
+            <span className="min-w-0 flex-1 truncate font-medium text-[var(--color-text)]">{selected?.name || 'Select collection'}</span>
+            <ChevronDown size={14} className={cn('shrink-0 text-[var(--color-text-secondary)] transition-transform', open && 'rotate-180')} />
+          </button>
+
+          {open && (
+            <div className="absolute left-0 top-[calc(100%+6px)] z-40 w-full min-w-[260px] rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)] shadow-[var(--shadow-lg)] animate-slide-in-from-top">
+              <div className="border-b border-[var(--color-border)] p-2">
+                <div className="relative">
+                  <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--color-text-secondary)]" />
+                  <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search collections..." className="h-9 pl-9" autoFocus aria-label="Search collections" />
+                </div>
+              </div>
+              <div className="max-h-[260px] overflow-y-auto p-1.5 scrollbar-thin">
+                {filtered.length === 0 ? (
+                  <div className="px-3 py-6 text-center">
+                    <div className="text-[13px] font-medium text-[var(--color-text)]">{collections.length === 0 ? 'No collections yet' : 'No matches'}</div>
+                    <div className="mt-1 text-[12px] text-[var(--color-text-secondary)]">{collections.length === 0 ? 'Create one to get started.' : 'Try a different search.'}</div>
+                  </div>
+                ) : filtered.map((c) => (
+                  <button key={c.id} type="button" onClick={() => { onSelect(c.id); setOpen(false); }} className={cn('flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-left hover:bg-[var(--color-surface-elevated)]', c.id === selectedCollectionId && 'bg-[var(--color-accent-soft)]')}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium text-[var(--color-text)]">{c.name}</span>
+                      <span className="block text-[11px] text-[var(--color-text-secondary)]">{c.itemCount} items · {formatBytes(c.totalBytes)}</span>
+                    </span>
+                    {c.id === selectedCollectionId && <span className="text-[11px] font-medium text-[var(--color-accent)]">Active</span>}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
-        <div className="flex gap-1">
-          <Button variant="secondary" size="sm" onClick={handleCreateClick} disabled={loading}>
-            <Plus size={12} />New
+
+        <Button type="button" variant="secondary" size="icon" onClick={() => { setMenuOpen(false); onCreate(); }} aria-label="Create collection" title="Create collection">
+          <Plus size={16} />
+        </Button>
+
+        <div className="relative">
+          <Button type="button" variant="outline" size="icon" onClick={() => { setMenuOpen((v) => !v); setOpen(false); }} aria-label="Collection options" title="Collection options" disabled={!selected}>
+            <MoreHorizontal size={16} />
           </Button>
+          {menuOpen && selected && (
+            <div className="absolute right-0 top-[calc(100%+6px)] z-40 w-44 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-1 shadow-[var(--shadow-lg)] animate-slide-in-from-top">
+              <button className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-[13px] hover:bg-[var(--color-surface-elevated)]" onClick={() => { setRenaming(true); setMenuOpen(false); }}><Pencil size={14} />Rename</button>
+              <button className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-[13px] hover:bg-[var(--color-surface-elevated)]" onClick={async () => { setMenuOpen(false); await onDuplicate(selected.id); }}><Copy size={14} />Duplicate</button>
+              <div className="my-1 h-px bg-[var(--color-border)]" />
+              <button className="flex w-full items-center gap-2 rounded-[8px] px-2.5 py-2 text-[13px] text-[var(--color-danger)] hover:bg-[var(--color-danger-soft)]" onClick={async () => { setMenuOpen(false); await onDelete(selected.id); }}><Trash2 size={14} />Delete</button>
+            </div>
+          )}
         </div>
       </div>
 
-      {creating ? (
-        <div className="p-2 space-y-2 border-b border-[var(--color-border)] animate-slide-in-from-top">
-          <Input
-            ref={inputRef}
-            value={newCollectionName}
-            onChange={(e) => { setNewCollectionName(e.target.value); setCreateError(null); }}
-            onKeyDown={handleKeyDown}
-            placeholder="Collection name"
-            autoFocus
-            aria-label="New collection name"
-            className="text-base"
-          />
-          {createError && <p className="text-xs text-[var(--color-danger)]">{createError}</p>}
-          <div className="flex justify-end gap-1">
-            <Button variant="ghost" size="sm" onClick={handleCreateCancel}>Cancel</Button>
-            <Button size="sm" onClick={handleCreateConfirm} disabled={!newCollectionName.trim() || loading}>
-              Create
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <div className="max-h-[300px] overflow-auto">
-          {loading ? (
-            <div className="text-xs text-[var(--color-text-secondary)] py-3 text-center px-2">Loading collections…</div>
-          ) : filteredCollections.length === 0 ? (
-            <div className="py-4 text-center px-2">
-              <FolderOpen size={18} className="mx-auto mb-1 text-[var(--color-text-secondary)]" aria-hidden="true" />
-              <div className="text-sm font-medium">
-                {collections.length === 0 ? 'No collections yet' : 'No matches'}
-              </div>
-              <div className="text-xs text-[var(--color-text-secondary)] mt-0.5">
-                {collections.length === 0 ? 'Create a collection to start saving content.' : 'Try a different search.'}
-              </div>
-            </div>
-          ) : (
-            filteredCollections.map((c) => (
-              <div key={c.id} className="relative">
-                <button
-                  onClick={() => { onSelect(c.id); setDropdownOpen(false); }}
-                  className={cn(
-                    'w-full text-left rounded-md px-2.5 py-2 transition-colors',
-                    c.id === selectedCollectionId ? 'bg-[var(--color-accent-soft)]' : 'hover:bg-[var(--color-surface-elevated)]'
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-medium truncate">{c.name}</div>
-                      <div className="text-[10px] text-[var(--color-text-secondary)]">
-                        {c.itemCount} items · {formatBytes(c.totalBytes)}
-                      </div>
-                    </div>
-                    {c.id === selectedCollectionId && (
-                      <span className="text-[var(--color-accent)]">✓</span>
-                    )}
-                  </div>
-                </button>
-                <Dropdown
-                  trigger={<button className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 text-[var(--color-text-secondary)] hover:text-[var(--color-text)]" aria-label="Collection options"><ChevronDown size={12} /></button>}
-                  align="end"
-                >
-                  <DropdownSection>
-                    <DropdownItem icon={<Pencil size={12} />} onClick={() => {
-                      setDropdownOpen(false);
-                      // Parent handles rename via editing state
-                    }}>Rename</DropdownItem>
-                    <DropdownItem icon={<Copy size={12} />} onClick={() => { onDuplicate(c.id); setDropdownOpen(false); }}>Duplicate</DropdownItem>
-                    <DropdownSeparator />
-                    <DropdownItem icon={<Trash2 size={12} />} destructive onClick={() => { onDelete(c.id); setDropdownOpen(false); }}>Delete</DropdownItem>
-                  </DropdownSection>
-                </Dropdown>
-              </div>
-            ))
-          )}
+      {renaming && selected && (
+        <div className="flex items-center gap-2 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-2">
+          <Input value={renameValue} onChange={(e) => setRenameValue(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void submitRename(); if (e.key === 'Escape') { setRenaming(false); setRenameValue(selected.name); } }} className="h-9" aria-label="Rename collection" />
+          <Button size="sm" variant="secondary" onClick={() => { setRenaming(false); setRenameValue(selected.name); }}>Cancel</Button>
+          <Button size="sm" onClick={() => void submitRename()}>Save</Button>
         </div>
       )}
-    </div>
-  );
 
-  return (
-    <div className="flex items-center gap-2" data-collection-selector>
-      {trigger}
-      {dropdownOpen && dropdownContent}
-      {selectedCollection && (
-        <div className="flex items-center gap-2 text-xs text-[var(--color-text-secondary)] shrink-0">
-          <span>{selectedCollection.itemCount} items</span>
-          <span>·</span>
-          <span>{formatBytes(selectedCollection.totalBytes)}</span>
+      {selected && !renaming && (
+        <div className="px-0.5 text-[11px] text-[var(--color-text-secondary)]">
+          {selected.itemCount} items · {selected.attachmentCount} attachments · {formatBytes(selected.totalBytes)}
         </div>
       )}
     </div>

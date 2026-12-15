@@ -1,13 +1,73 @@
-import type { PlatformId } from "@/types";
+﻿import type { PlatformId } from "@/types";
 
 const responseSelector = [
   "[data-chatgpt-assistant-response]",
   "[data-response-body]",
   '[data-markdown-text-style="assistant-message"]',
   '[data-turn-response="answer"]',
+  '[data-message-author-role="assistant"]',
   '[data-message-author-role="user"]',
   '[data-testid*="message-content" i]',
 ].join(",");
+
+export type ComposerMatchReason = 'selector' | 'last-focused' | 'unique-visible';
+
+let lastFocusedEditor: HTMLElement | null = null;
+let lastFocusedAt = 0;
+let focusTrackingInstalled = false;
+
+export function getLastFocusedEditor(): HTMLElement | null {
+  return lastFocusedEditor?.isConnected ? lastFocusedEditor : null;
+}
+
+function isVisibleElement(element: HTMLElement): boolean {
+  const view = element.ownerDocument.defaultView;
+  const style = view?.getComputedStyle ? view.getComputedStyle(element) : null;
+  if (style && (style.display === 'none' || style.visibility === 'hidden')) return false;
+  if (Number.parseFloat(style?.opacity || '1') === 0) return false;
+  if (typeof element.getClientRects === 'function' && element.getClientRects().length === 0) return false;
+  const rect = typeof element.getBoundingClientRect === 'function' ? element.getBoundingClientRect() : { width: 1, height: 1, bottom: 0 };
+  return rect.width > 0 && rect.height > 0;
+}
+
+function editorScore(element: HTMLElement): number {
+  const rect = element.getBoundingClientRect();
+  const label = [element.getAttribute('aria-label'), element.getAttribute('placeholder'), element.getAttribute('name'), element.id].join(' ').toLowerCase();
+  let score = 0;
+  if (isVisibleElement(element)) score += 10;
+  if (element === element.ownerDocument.activeElement) score += 8;
+  if (lastFocusedEditor && (lastFocusedEditor === element || element.contains(lastFocusedEditor) || lastFocusedEditor.contains(element))) score += 20;
+  if (/message|prompt|ask|chat|composer|search|query/.test(label)) score += 4;
+  if (element.isContentEditable || element.getAttribute('contenteditable') === 'true') score += 2;
+  if (rect.bottom > (element.ownerDocument.defaultView?.innerHeight ?? 800) * 0.45) score += 1;
+  return score;
+}
+
+export function rememberFocusedEditor(target: EventTarget | null) {
+  if (!(target instanceof HTMLElement)) return;
+  const candidate = target.closest<HTMLElement>('textarea, input, [contenteditable="true"], [contenteditable=""], [role="textbox"]') || target;
+  // allowSearchFields here is generic; platform-specific filtering happens at resolve time.
+  if (!candidate || !candidate.isConnected) return;
+  if (!isWritableEditor(candidate, { allowSearchFields: true })) return;
+  lastFocusedEditor = candidate;
+  lastFocusedAt = Date.now();
+}
+
+export function installFocusTracking(doc: Document = document) {
+  if (focusTrackingInstalled || !doc) return;
+  focusTrackingInstalled = true;
+  doc.addEventListener('focusin', (e) => rememberFocusedEditor(e.target), true);
+  doc.addEventListener('pointerdown', (e) => rememberFocusedEditor(e.target), true);
+}
+
+function isEquivalentEditor(a: HTMLElement | null, b: HTMLElement | null): boolean {
+  if (!a || !b || !a.isConnected || !b.isConnected) return false;
+  if (a === b || a.contains(b) || b.contains(a)) return true;
+  const aLabel = [a.getAttribute('aria-label'), a.getAttribute('placeholder'), a.getAttribute('name'), a.id, a.tagName].join('|');
+  const bLabel = [b.getAttribute('aria-label'), b.getAttribute('placeholder'), b.getAttribute('name'), b.id, b.tagName].join('|');
+  const sameContainer = !!semanticContainer(a) && semanticContainer(a) === semanticContainer(b);
+  return sameContainer && aLabel === bLabel;
+}
 
 function isElement(node: Element | null): node is HTMLElement {
   return !!node && node.nodeType === 1;
@@ -31,7 +91,6 @@ export function isWritableEditor(
   if (element.closest('[hidden], [inert], [aria-hidden="true"], pre, code'))
     return false;
 
-  // Exclude search-related fields only for AI platforms (when allowSearchFields is false)
   if (!allowSearchFields) {
     if (element.closest('[role="search"], [role="searchbox"]')) return false;
     if (
@@ -52,7 +111,7 @@ export function isWritableEditor(
       : undefined;
   if (style && (style.display === "none" || style.visibility === "hidden"))
     return false;
-  if (style && element.getClientRects().length === 0) return false;
+  if (style && typeof element.getClientRects === 'function' && element.getClientRects().length === 0) return false;
   const tag = element.tagName.toLowerCase();
   if (tag === "textarea" || tag === "input") {
     const input = element as HTMLInputElement | HTMLTextAreaElement;
@@ -63,9 +122,10 @@ export function isWritableEditor(
       input.hasAttribute("readonly")
     )
       return false;
+    if (tag === 'input' && (input as HTMLInputElement).type === 'password') return false;
     if (
       tag === "input" &&
-      !["text", "search", "url", ""].includes((input as HTMLInputElement).type)
+      !["text", "search", "url", "email", "tel", "number", ""].includes((input as HTMLInputElement).type)
     )
       return false;
   }
@@ -75,13 +135,8 @@ export function isWritableEditor(
   )
     return false;
   if (isInsideMessageResponse(element)) return false;
-  return (
-    element.isContentEditable ||
-    element.getAttribute("contenteditable") === "true" ||
-    tag === "textarea" ||
-    tag === "input" ||
-    element.getAttribute("role") === "textbox"
-  );
+  const editable = element.isContentEditable || element.getAttribute("contenteditable") === "true" || element.getAttribute("contenteditable") === "";
+  return editable || tag === "textarea" || tag === "input" || element.getAttribute("role") === "textbox";
 }
 
 function selectorList(platform: PlatformId): string[] {
@@ -185,30 +240,62 @@ function collapseNestedEditors(candidates: Set<HTMLElement>): Set<HTMLElement> {
   return result;
 }
 
+function collectCandidates(platform: PlatformId, doc: Document): HTMLElement[] {
+  const allowSearchFields = platform === 'generic' || platform === 'google';
+  const candidates = new Set<HTMLElement>();
+  for (const element of Array.from(doc.querySelectorAll<HTMLElement>(selectorList(platform).join(',')))) {
+    if (isWritableEditor(element, { allowSearchFields })) candidates.add(element);
+  }
+  // Safe generic fallback: visible enabled text/search/textarea/contenteditable/role=textbox, but only when unique.
+  if (platform === 'generic') {
+    for (const element of Array.from(doc.querySelectorAll<HTMLElement>('textarea, input, [contenteditable="true"], [contenteditable=""], [role="textbox"]'))) {
+      if (isWritableEditor(element, { allowSearchFields: true })) candidates.add(element);
+    }
+  }
+  return [...collapseNestedEditors(candidates)];
+}
+
+export function resolveComposerCandidates(platform: PlatformId, doc: Document = document): HTMLElement[] {
+  if (platform === 'gemini') {
+    const c = resolveGeminiComposer(doc);
+    return c ? [c] : [];
+  }
+  if (platform === 'google') {
+    const c = resolveGoogleSearchComposer(doc);
+    return c ? [c] : [];
+  }
+  return collectCandidates(platform, doc).filter((el) => isWritableEditor(el, { allowSearchFields: platform === 'generic' }));
+}
+
 export function resolveComposerForPlatform(
   platform: PlatformId,
   doc: Document = document,
+  preferred?: HTMLElement | null,
 ): HTMLElement | null {
-  const allowSearchFields = platform === "generic" || platform === "google";
-
-  // Platform-specific resolution logic
-  switch (platform) {
-    case "gemini":
-      return resolveGeminiComposer(doc);
-    case "google":
-      return resolveGoogleSearchComposer(doc);
-    default: {
-      const candidates = new Set<HTMLElement>();
-      for (const element of Array.from(
-        doc.querySelectorAll<HTMLElement>(selectorList(platform).join(",")),
-      )) {
-        if (isWritableEditor(element, { allowSearchFields }))
-          candidates.add(element);
-      }
-      // An arbitrary score must never break a tie between unrelated editors.
-      return candidates.size === 1 ? [...candidates][0]! : null;
-    }
+  const allowSearchFields = platform === 'generic' || platform === 'google';
+  const candidates = resolveComposerCandidates(platform, doc);
+  if (candidates.length === 0) {
+    // Last-resort: keep previously focused valid editor only if it's still a valid editor for this platform class.
+    if (preferred && isWritableEditor(preferred, { allowSearchFields }) && isVisibleElement(preferred)) return preferred;
+    if (lastFocusedEditor && isWritableEditor(lastFocusedEditor, { allowSearchFields }) && isVisibleElement(lastFocusedEditor)) return lastFocusedEditor;
+    return null;
   }
+  if (preferred && isWritableEditor(preferred, { allowSearchFields })) {
+    const exact = candidates.find((c) => c === preferred || c.contains(preferred) || preferred.contains(c) || isEquivalentEditor(c, preferred));
+    if (exact) return exact;
+  }
+  if (lastFocusedEditor && isWritableEditor(lastFocusedEditor, { allowSearchFields })) {
+    const remembered = candidates.find((c) => c === lastFocusedEditor || c.contains(lastFocusedEditor!) || lastFocusedEditor!.contains(c) || isEquivalentEditor(c, lastFocusedEditor));
+    if (remembered) return remembered;
+  }
+  if (candidates.length === 1) return candidates[0] ?? null;
+
+  // Only choose when there is a strong unique best candidate.
+  const ranked = candidates.map((c) => ({ c, score: editorScore(c) })).sort((a, b) => b.score - a.score);
+  const top = ranked[0];
+  const second = ranked[1];
+  if (top && (!second || top.score - second.score >= 4) && top.score >= 10) return top.c;
+  return null;
 }
 
 /**
@@ -270,7 +357,7 @@ function resolveGoogleSearchComposer(doc: Document): HTMLElement | null {
   const forms = doc.querySelectorAll("form");
   for (const form of forms) {
     const inputs = form.querySelectorAll(
-      'input[type="text"], input[type="search"], input[name="q"], textarea[name="q"]',
+      'input[type="text"], input[type="search"], input[name="q"], textarea[name="q"], textarea[title="Search"], input[title="Search"]',
     );
     for (const input of inputs) {
       if (isWritableEditor(input, { allowSearchFields }))
@@ -278,7 +365,13 @@ function resolveGoogleSearchComposer(doc: Document): HTMLElement | null {
     }
   }
 
-  return candidates.size === 1 ? [...candidates][0]! : null;
+  const visible = [...candidates].filter(isVisibleElement);
+  if (visible.length === 1) return visible[0] ?? null;
+  if (visible.length > 1) {
+    const ranked = visible.map((c) => ({ c, score: editorScore(c) })).sort((a, b) => b.score - a.score);
+    if (ranked[0] && (!ranked[1] || ranked[0].score - ranked[1].score >= 3)) return ranked[0].c;
+  }
+  return null;
 }
 
 export function resolveFileInputForComposer(
@@ -304,6 +397,7 @@ export function resolveFileInputForComposer(
     gemini: ['input[type="file"]'],
     deepseek: ['input[type="file"]'],
     google: ['input[type="file"]'],
+    lovable: ['input[type="file"][multiple]', 'input[type="file"]'],
     generic: ['input[type="file"][multiple]', 'input[type="file"]'],
   };
 

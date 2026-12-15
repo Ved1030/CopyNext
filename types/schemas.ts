@@ -1,6 +1,6 @@
 ﻿import { z } from 'zod';
 
-export const platformIdSchema = z.enum(['chatgpt', 'claude', 'gemini', 'deepseek', 'generic']);
+export const platformIdSchema = z.enum(['chatgpt', 'claude', 'gemini', 'deepseek', 'google', 'lovable', 'generic']);
 export const itemTypeSchema = z.enum([
   'text', 'markdown', 'code', 'prompt', 'response', 'conversation', 'image', 'screenshot', 'file', 'link', 'note',
 ]);

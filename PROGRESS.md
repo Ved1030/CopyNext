@@ -84,3 +84,23 @@ Final command results are recorded below after the final run.
 15. Run `scripts/destination-diagnostic.js` on Google Search and Gemini to collect DOM evidence.
 
 Limitations: current live composer compatibility remains unverified; upload completion is not inferred from FileList assignment; browser/clipboard/CORS restrictions apply; remote capture is capped at 20 MB and automatic transfer at 25 MB per file. Cross-origin iframe selection is not currently captured by the top-frame content script.
+
+## Universal capability engine update
+
+Generic transfer was previously text-capable but attachment handling was effectively a single-input shortcut. It required a nearby file input, did not inspect accepted types or multiple-file support, did not handle dynamic controls or drop zones, and treated `FileList` assignment as sufficient evidence. This caused unknown-site image/PDF/screenshot failures and false success states.
+
+Added `adapters/capability-engine.ts` and `adapters/attachment-engine.ts`. The shared engine is used by Generic and the existing site adapters. It detects the verified composer, open shadow-root descendants, associated hidden/native file inputs, accepted MIME/extensions, multiple-file capability, semantic attachment controls, and composer-associated drop zones. It selects a compatible input without requiring exactly one input, preserves existing files, uses bounded dynamic-input discovery after a verified attachment-control click, and reports attempted versus failed operations. It does not overwrite the user's clipboard or click unrelated controls.
+
+Text and attachment components are processed independently. A text verification failure no longer suppresses an attachment attempt when the destination remains safely resolved; attachment failures do not discard inserted text. `GET_PLATFORM_INFO` now reports detected destination capabilities for the existing status UI. The generic adapter remains the fallback for unknown hosts; no new website adapter was added.
+
+Added controlled unit fixtures for an unknown hostname, hidden multi-file input, MIME filtering, binary integrity, existing-file preservation, unrelated upload rejection, and capability reporting. The existing Chromium fixture continues to validate mixed transfer, attachment-only transfer, append/replace, persistence and no automatic submission. No live AI-site upload was claimed; trusted picker and destination upload acknowledgement still require manual verification.
+
+## Universal multimedia and runtime stability update
+
+The remaining Generic attachment failure was in shared capability resolution: dynamic inputs were observed only in the top document, permitted same-origin iframe documents were not searched, and the fallback message conflated an unresolved mechanism with a trusted file-picker requirement. The resolver now traverses open shadow roots and accessible iframe documents, observes all relevant roots for bounded dynamic-input discovery, recognizes portal controls through `aria-controls`, and returns explicit attachment failure classifications.
+
+The runtime stability issue found by code and build inspection was an orphan rejecting promise created by `bounded(...).finally(...)`; callers handled the original promise while the unobserved `finally` chain could surface as a service-worker runtime error. The helper now settles and clears its timer through explicit success/failure handlers. The generated production manifest was inspected and every referenced script/chunk exists in `.output/chrome-mv3`.
+
+Protected-page classification now includes `chrome-search:` while ordinary Google Search remains a normal web destination and Google AI Studio remains Generic. No security restrictions are bypassed. Existing collections, IndexedDB schemas and stored attachment bytes are untouched.
+
+The universal diagnostic is `scripts/destination-diagnostic.js`; `scripts/composer-diagnostic.js` was removed. It is privacy-safe and development-only through `GET_TRANSFER_DIAGNOSTICS`. No UI redesign or production verbose logging was added.

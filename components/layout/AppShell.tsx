@@ -1,18 +1,10 @@
-import { cn } from '../ui/primitives';
+﻿import { cn } from '../ui/primitives';
 
-interface AppShellProps {
-  children: React.ReactNode;
-  className?: string;
-}
+interface AppShellProps { children: React.ReactNode; className?: string; }
 
 export function AppShell({ children, className }: AppShellProps) {
   return (
-    <div
-      className={cn(
-        'h-full min-h-screen max-h-screen bg-[var(--color-bg)] text-[var(--color-text)] flex flex-col',
-        className,
-      )}
-    >
+    <div className={cn('flex h-full min-h-full min-w-0 flex-col overflow-x-hidden bg-[var(--color-bg)] text-[var(--color-text)]', className)}>
       {children}
     </div>
   );

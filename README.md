@@ -33,7 +33,7 @@ ClipRelay never submits a prompt. A file accepted by a file input is reported as
 - Text inputs, search inputs, textareas, contenteditable elements
 - When automatic detection fails: **Choose destination field** — click a writable field on the page to select it manually
 
-The current live ChatGPT composer mismatch remains under investigation: accessibility inspection found an Ask ChatGPT field and separate Start writing blocks, but full DOM evidence could not be obtained. ChatGPT selector list expanded with "Ask ChatGPT" patterns. This build does not claim live ChatGPT/Claude compatibility. See [diagnostic instructions](scripts/COMPOSER-DIAGNOSTIC.md).
+Live-site upload acknowledgement remains destination-dependent. The shared engine reports attempted versus verified attachments and never treats FileList assignment alone as a completed upload. See [universal diagnostic instructions](scripts/COMPOSER-DIAGNOSTIC.md).
 
 ## Connection and access
 
@@ -82,7 +82,6 @@ No backend, account, paid API, AI processing, cloud sync, conversation extractio
 
 ## Diagnostic tools
 
-- `scripts/composer-diagnostic.js` — AI platform composer DOM evidence (ChatGPT, Claude, Gemini)
-- `scripts/destination-diagnostic.js` — Universal destination field evidence (Google Search, generic sites)
+- `scripts/destination-diagnostic.js` — reusable, platform-independent destination capability evidence
 
-Run in Chrome DevTools Console on the target page. Reports writable element candidates, platform selector matches, file input capabilities, and resolver acceptance/rejection reasons. Does not collect conversation text, credentials, tokens, or personal information.
+Run in the top-page Chrome DevTools Console when needed. It reports writable candidates, rejection reasons, attachment controls, accepted types, shadow roots, permitted iframe counts and transfer capabilities without collecting prompt text, file contents, sensitive filenames, URLs, credentials, cookies or tokens. Development builds expose the same bounded diagnostic through `GET_TRANSFER_DIAGNOSTICS`; production builds disable it.

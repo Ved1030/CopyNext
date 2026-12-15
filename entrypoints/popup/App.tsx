@@ -1,114 +1,146 @@
-import { useEffect, useState } from 'react';
+﻿import { useEffect, useState } from 'react';
 import { browser } from 'wxt/browser';
-import { PanelRightOpen, FileText, Camera, FilePlus, Settings, ShieldCheck, FolderOpen } from 'lucide-react';
-import { Button, cn } from '@/components/ui';
+import { PanelRightOpen, TextSelect, Camera, FilePlus, Settings, ShieldCheck, FolderOpen, Plus } from 'lucide-react';
+import { Button } from '@/components/ui';
 import { BrandMark, BrandWordmark } from '@/components';
+import { Toaster, useToast } from '@/components/ui/Toast';
+import { createCollection, listCollections } from '@/database';
+
+const RESTRICTED_SCHEMES = ['chrome:', 'chrome-search:', 'chrome-extension:', 'edge:', 'about:', 'moz-extension:', 'brave:', 'vivaldi:'];
+function isRestrictedPage(url?: string): boolean { if (!url) return false; try { return RESTRICTED_SCHEMES.includes(new URL(url).protocol); } catch { return false; } }
 
 export default function App() {
-  const [status, setStatus] = useState('Ready');
-  const [platform, setPlatform] = useState<string>('Detecting...');
+  const { showToast } = useToast();
+  const [platform, setPlatform] = useState('Detecting...');
   const [collection, setCollection] = useState<{ name: string; count: number } | null>(null);
+  const [restricted, setRestricted] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    (async () => {
-      const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-      const url = tab?.url || '';
-      try {
-        const host = url ? new URL(url).hostname : '';
-        setPlatform(host || 'No active page');
-      } catch { setPlatform('No active page'); }
-
-      // Load current collection
-      const state = (await browser.storage.local.get('cliprelay_selected_collection')) as Record<string, string | undefined>;
-      const collectionId = state.cliprelay_selected_collection;
-      if (collectionId) {
-        const db = await import('@/database/db').then(m => m.db);
-        const col = await db.collections.get(collectionId);
-        if (col) {
-          const items = await db.items.where('collectionId').equals(collectionId).count();
-          setCollection({ name: col.name, count: items });
-        }
-      }
-    })();
-  }, []);
+  async function load() {
+    const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+    const url = tab?.url || '';
+    setRestricted(isRestrictedPage(url));
+    try { setPlatform(url ? new URL(url).hostname : 'No active page'); } catch { setPlatform('No active page'); }
+    const state = (await browser.storage.local.get('cliprelay_selected_collection')) as Record<string, string | undefined>;
+    const cols = await listCollections();
+    const selectedId = cols.some(c => c.id === state.cliprelay_selected_collection) ? state.cliprelay_selected_collection : cols[0]?.id;
+    if (selectedId) {
+      const c = cols.find(x => x.id === selectedId);
+      if (c) setCollection({ name: c.name, count: c.itemCount });
+    } else {
+      setCollection(null);
+    }
+  }
+  useEffect(() => { void load(); }, []);
 
   const openSidePanel = async () => {
     try {
       const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-      if (browser.sidePanel?.open && tab?.windowId !== undefined) {
-        await browser.sidePanel.open({ windowId: tab.windowId });
-        window.close();
-        return;
-      }
-      setStatus('Side panel API unavailable. Open from browser side panel menu.');
-    } catch (e) {
-      setStatus(e instanceof Error ? e.message : 'Could not open side panel.');
-    }
+      if (browser.sidePanel?.open && tab?.windowId !== undefined) { await browser.sidePanel.open({ windowId: tab.windowId }); window.close(); return; }
+      showToast('Side panel is unavailable here. Open it from the browser side panel menu.', 'warning');
+    } catch (e) { showToast(e instanceof Error ? e.message : 'Could not open side panel.', 'error'); }
+  };
+
+  const ensureCollection = async () => {
+    const cols = await listCollections();
+    if (cols.length > 0) return cols[0]!;
+    setCreating(true);
+    return null;
+  };
+
+  const createFirst = async () => {
+    const trimmed = name.trim();
+    if (!trimmed || busy) return;
+    setBusy(true);
+    try {
+      const col = await createCollection(trimmed);
+      await browser.storage.local.set({ cliprelay_selected_collection: col.id });
+      setName(''); setCreating(false);
+      await load();
+      showToast('Collection created.', 'success');
+      await openSidePanel();
+    } catch (e) { showToast(e instanceof Error ? e.message : 'Failed to create collection.', 'error'); }
+    finally { setBusy(false); }
   };
 
   const captureSelection = async () => {
+    const cols = await listCollections();
+    if (!cols.length) { await ensureCollection(); return; }
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-    if (!tab?.id) { setStatus('No active tab.'); return; }
+    if (!tab?.id) { showToast('No active tab.', 'error'); return; }
+    if (isRestrictedPage(tab.url)) { showToast('Selection capture is not available on this browser page.', 'error'); return; }
     try {
       const res = await browser.tabs.sendMessage(tab.id, { type: 'CAPTURE_SELECTION' }) as any;
       if (res?.ok && res.capture) {
         await browser.storage.local.set({ cliprelay_pending_capture: { ...res.capture, sourceUrl: res.capture.sourceUrl ?? tab.url, sourceTitle: res.capture.sourceTitle ?? tab.title } });
         await openSidePanel();
-      } else {
-        setStatus(res?.error || 'No selection found on page.');
-      }
-    } catch {
-      setStatus('Cannot access this page. Reload it and try again.');
-    }
+      } else { showToast(res?.error || 'No selection found on this page.', 'error'); }
+    } catch { showToast('Cannot access this page. Reload it and try again.', 'error'); }
+  };
+
+  const openForAction = async () => {
+    const cols = await listCollections();
+    if (!cols.length) { await ensureCollection(); return; }
+    await openSidePanel();
   };
 
   return (
-    <div className="w-[350px] min-h-[260px] bg-[var(--bg)] text-[var(--text)] p-4">
-      <div className="flex items-center gap-3 mb-4">
-        <BrandMark size={36} />
-        <div>
-          <div className="flex items-center gap-1 font-semibold text-base leading-tight">
-            <BrandWordmark />
+    <div className="w-[340px] overflow-x-hidden bg-[var(--color-bg)] p-4 text-[var(--color-text)]">
+      <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <BrandMark size={34} />
+          <div className="min-w-0">
+            <div className="text-[17px] font-semibold leading-tight"><BrandWordmark /></div>
+            <div className="mt-0.5 text-[12px] text-[var(--color-text-secondary)]">Copy anything. Paste anywhere.</div>
           </div>
-          <div className="text-xs text-[var(--muted)]">Copy anything. Paste anywhere.</div>
+        </div>
+        <button onClick={() => void openSidePanel()} className="rounded-[8px] p-2 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-elevated)] hover:text-[var(--color-text)]" aria-label="Settings / open panel" title="Open ClipRelay">
+          <Settings size={16} />
+        </button>
+      </div>
+
+      <div className="mb-4 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5">
+        <div className="flex items-center gap-2 text-[12px]">
+          <span className={`h-1.5 w-1.5 rounded-full ${restricted ? 'bg-[var(--color-text-secondary)]' : 'bg-[var(--color-success)]'}`} />
+          <span className="min-w-0 truncate text-[var(--color-text)]">{platform}</span>
+          <span className="shrink-0 text-[var(--color-text-secondary)]">{restricted ? 'Limited' : 'Ready'}</span>
+        </div>
+        <div className="mt-2 flex items-center gap-2 text-[12px] text-[var(--color-text-secondary)]">
+          <FolderOpen size={13} className="shrink-0" />
+          {collection ? <span className="min-w-0 truncate"><span className="font-medium text-[var(--color-text)]">{collection.name}</span> · {collection.count} items</span> : <span>No collection yet</span>}
         </div>
       </div>
 
-      <div className="space-y-1.5 text-xs text-[var(--muted)] mb-3">
-        <div className="flex items-center gap-1.5">
-          <span className="w-2 h-2 rounded-full bg-[var(--accent)}" />
-          <span>Active page: <span className="text-[var(--text)] font-medium truncate max-w-[200px]">{platform}</span></span>
-        </div>
-        {collection && (
-          <div className="flex items-center gap-1.5">
-            <FolderOpen size={11} className="text-[var(--muted)]" />
-            <span>Collection: <span className="text-[var(--text)] font-medium truncate max-w-[180px]">{collection.name}</span> ({collection.count} items)</span>
+      {!collection && creating ? (
+        <div className="mb-3 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] p-3">
+          <label className="mb-1.5 block text-[12px] font-medium text-[var(--color-text)]" htmlFor="popup-new-collection">Collection name</label>
+          <input id="popup-new-collection" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void createFirst(); if (e.key === 'Escape') setCreating(false); }} placeholder="e.g. Research" className="h-10 w-full rounded-[8px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-[13px] outline-none focus:border-transparent focus:ring-2 focus:ring-[var(--color-accent)]" autoFocus />
+          <div className="mt-2 flex justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setCreating(false)} disabled={busy}>Cancel</Button>
+            <Button size="sm" onClick={() => void createFirst()} loading={busy} disabled={!name.trim() || busy}>Create</Button>
           </div>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        <Button className="w-full h-10 justify-center" onClick={() => void openSidePanel()}>
-          <PanelRightOpen size={15} /> Open ClipRelay
-        </Button>
-        <Button variant="secondary" className="w-full h-10 justify-center" onClick={() => void captureSelection()}>
-          <FileText size={14} /> Save selection
-        </Button>
-        <Button variant="secondary" className="w-full h-10 justify-center" onClick={() => void openSidePanel()}>
-          <Camera size={14} /> Screenshot
-        </Button>
-        <Button variant="secondary" className="w-full h-10 justify-center" onClick={() => void openSidePanel()}>
-          <FilePlus size={14} /> Add files
-        </Button>
-      </div>
-
-      <div className="mt-4 pt-3 border-t border-[var(--border)] space-y-1.5 text-[10px] text-[var(--muted)]">
-        <div className="flex items-center gap-1.5">
-          <ShieldCheck size={10} className="text-[var(--success)]" />
-          <span>Local-first. No cloud sync. No account required.</span>
         </div>
-        <div className="text-center opacity-70">{status}</div>
+      ) : null}
+
+      {!collection && !creating ? (
+        <Button className="mb-3 w-full" onClick={() => setCreating(true)}><Plus size={15} />Create collection</Button>
+      ) : (
+        <Button className="mb-3 w-full" onClick={() => void openSidePanel()}><PanelRightOpen size={15} />Open ClipRelay</Button>
+      )}
+
+      <div className="grid grid-cols-1 gap-2">
+        <Button variant="secondary" className="w-full justify-start" onClick={() => void captureSelection()} disabled={restricted}><TextSelect size={14} className="text-[var(--color-text-secondary)]" />Save selection</Button>
+        <Button variant="secondary" className="w-full justify-start" onClick={() => void openForAction()} disabled={restricted}><Camera size={14} className="text-[var(--color-text-secondary)]" />Screenshot</Button>
+        <Button variant="secondary" className="w-full justify-start" onClick={() => void openForAction()}><FilePlus size={14} className="text-[var(--color-text-secondary)]" />Add files</Button>
       </div>
+
+      <div className="mt-4 flex items-center gap-2 border-t border-[var(--color-border)] pt-3 text-[11px] text-[var(--color-text-secondary)]">
+        <ShieldCheck size={12} className="shrink-0 text-[var(--color-success)]" />
+        <span>Local-first. No account required.</span>
+      </div>
+      <Toaster />
     </div>
   );
 }
