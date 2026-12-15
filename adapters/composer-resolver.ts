@@ -15,6 +15,7 @@ export type ComposerMatchReason = 'selector' | 'last-focused' | 'unique-visible'
 let lastFocusedEditor: HTMLElement | null = null;
 let lastFocusedAt = 0;
 let focusTrackingInstalled = false;
+let focusTrackingCleanup: (() => void) | null = null;
 
 export function getLastFocusedEditor(): HTMLElement | null {
   return lastFocusedEditor?.isConnected ? lastFocusedEditor : null;
@@ -53,11 +54,26 @@ export function rememberFocusedEditor(target: EventTarget | null) {
   lastFocusedAt = Date.now();
 }
 
-export function installFocusTracking(doc: Document = document) {
-  if (focusTrackingInstalled || !doc) return;
+export function installFocusTracking(doc: Document = document): () => void {
+  if (focusTrackingInstalled || !doc) return () => {};
   focusTrackingInstalled = true;
-  doc.addEventListener('focusin', (e) => rememberFocusedEditor(e.target), true);
-  doc.addEventListener('pointerdown', (e) => rememberFocusedEditor(e.target), true);
+  const onFocus = (e: FocusEvent) => rememberFocusedEditor(e.target);
+  const onPointer = (e: PointerEvent) => rememberFocusedEditor(e.target);
+  doc.addEventListener('focusin', onFocus, true);
+  doc.addEventListener('pointerdown', onPointer, true);
+  focusTrackingCleanup = () => {
+    doc.removeEventListener('focusin', onFocus, true);
+    doc.removeEventListener('pointerdown', onPointer, true);
+    focusTrackingInstalled = false;
+    focusTrackingCleanup = null;
+    lastFocusedEditor = null;
+    lastFocusedAt = 0;
+  };
+  return focusTrackingCleanup;
+}
+
+export function uninstallFocusTracking() {
+  focusTrackingCleanup?.();
 }
 
 function isEquivalentEditor(a: HTMLElement | null, b: HTMLElement | null): boolean {
@@ -254,14 +270,15 @@ function discoveryRoots(root: Document | ShadowRoot): Array<Document | ShadowRoo
 function collectCandidates(platform: PlatformId, doc: Document): HTMLElement[] {
   const allowSearchFields = platform === 'generic' || platform === 'google';
   const candidates = new Set<HTMLElement>();
-  for (const root of discoveryRoots(doc)) {
+  const discoveredRoots = discoveryRoots(doc);
+  for (const root of discoveredRoots) {
     for (const element of Array.from(root.querySelectorAll<HTMLElement>(selectorList(platform).join(',')))) {
       if (isWritableEditor(element, { allowSearchFields })) candidates.add(element);
     }
   }
   // Safe generic fallback: visible enabled text/search/textarea/contenteditable/role=textbox, but only when unique.
   if (platform === 'generic') {
-    for (const root of discoveryRoots(doc)) {
+    for (const root of discoveredRoots) {
       for (const element of Array.from(root.querySelectorAll<HTMLElement>('textarea, input, [contenteditable], [role="textbox"]'))) {
         if (isWritableEditor(element, { allowSearchFields: true })) candidates.add(element);
       }

@@ -7,10 +7,11 @@ interface SettingsPanelProps {
   storage: { bytes: number; collections: number; items: number; attachments: number } | null;
   onClose: () => void;
   onClearAll: () => void;
+  onWithdrawConsent: () => void;
   theme: { dark: boolean; system: 'light' | 'dark' | 'system'; setTheme: (t: 'light' | 'dark' | 'system') => void };
 }
 
-export function SettingsPanel({ storage, onClose, onClearAll, theme }: SettingsPanelProps) {
+export function SettingsPanel({ storage, onClose, onClearAll, onWithdrawConsent, theme }: SettingsPanelProps) {
   const { system, setTheme } = theme;
   return (
     <div className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)]">
@@ -61,6 +62,12 @@ export function SettingsPanel({ storage, onClose, onClearAll, theme }: SettingsP
             <div>Content is transferred only when you take an action.</div>
             <div>Destination websites may upload attachments immediately after insertion.</div>
           </div>
+        </section>
+
+        <section className="space-y-2 border-t border-[var(--color-border)] pt-4">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--color-text-secondary)]">Consent</div>
+          <p className="text-[12px] leading-5 text-[var(--color-text-secondary)]">Withdraw consent to pause webpage, clipboard, screenshot, file, and destination access. Existing local collections are preserved.</p>
+          <Button variant="outline" size="sm" onClick={onWithdrawConsent}><ShieldCheck size={12} />Withdraw privacy consent</Button>
         </section>
 
         <section className="flex items-center gap-3 border-t border-[var(--color-border)] pt-4">

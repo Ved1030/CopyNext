@@ -13,6 +13,8 @@ import { saveCaptureToCollection, saveFilesToCollection } from '@/services/captu
 import { getActivePlatformInfo, transferCollectionToActiveTab, formatTransferText } from '@/services';
 import type { CapturePayload } from '@/types';
 import { formatBytes, hostFromUrl } from '@/utils';
+import { getPrivacyConsent, hasCurrentPrivacyConsent, PRIVACY_CONSENT_VERSION } from '@/services/privacy-consent';
+import type { PrivacyConsentState } from '@/types';
 
 const THEME_KEY = 'cliprelay_theme';
 const RESTRICTED_SCHEMES = ['chrome:', 'chrome-search:', 'chrome-extension:', 'edge:', 'about:', 'moz-extension:', 'brave:', 'vivaldi:'];
@@ -49,6 +51,8 @@ export default function App() {
   const [manualDestError, setManualDestError] = useState<string | null>(null);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [privacyConsent, setPrivacyConsentState] = useState<PrivacyConsentState | null | undefined>(undefined);
+  const [privacySummaryOpen, setPrivacySummaryOpen] = useState(false);
 
   const selectedCollection = useMemo(() => store.collections.find((c) => c.id === store.selectedCollectionId) ?? null, [store.collections, store.selectedCollectionId]);
   const transferIds = getSelectedItemIds(store.items.map((i) => i.id), transfer.selectedItemIds);
@@ -61,13 +65,19 @@ export default function App() {
       const remembered = await browser.storage.local.get('cliprelay_selected_collection');
       const preferred = selectId ?? store.selectedCollectionId ?? (remembered.cliprelay_selected_collection as string | undefined);
       const nextId = cols.some((c) => c.id === preferred) ? String(preferred) : cols[0]?.id ?? null;
+      const previousId = store.selectedCollectionId;
       store.setSelectedCollectionId(nextId);
-      if (nextId) store.setItems(await listItems(nextId)); else store.setItems([]);
+      // Changing the selected ID triggers the dedicated item-loading effect.
+      // Only load here when a refresh keeps the same collection selected; this
+      // avoids two identical IndexedDB reads during startup and capture refresh.
+      if (!nextId) store.setItems([]);
+      else if (nextId === previousId) await refreshItems(nextId);
     } catch (e) { store.setError(e instanceof Error ? e.message : 'Failed to load collections.'); }
     finally { store.setLoadingCollections(false); }
   }
   async function refreshItems(collectionId: string) { store.setLoadingItems(true); try { store.setItems(await listItems(collectionId)); } catch (e) { store.setError(e instanceof Error ? e.message : 'Failed to load items.'); } finally { store.setLoadingItems(false); } }
   async function refreshPlatform() {
+    if (!hasCurrentPrivacyConsent(privacyConsent ?? null)) return;
     const req = ++platformRequestRef.current;
     const info = await getActivePlatformInfo();
     if (req !== platformRequestRef.current) return;
@@ -77,7 +87,29 @@ export default function App() {
   }
   async function refreshStorage() { try { setStorage(await getStorageUsage()); } catch { /* ignore */ } }
 
+  async function updatePrivacyConsent(decision: 'accepted' | 'declined') {
+    try {
+      const result = await browser.runtime.sendMessage({ type: 'SET_PRIVACY_CONSENT', payload: { decision } }) as { ok?: boolean; state?: PrivacyConsentState; error?: string };
+      if (!result?.ok || !result.state) throw new Error(result?.error || 'Could not save the privacy decision.');
+      setPrivacyConsentState(result.state);
+      setPrivacySummaryOpen(false);
+      if (decision === 'declined') {
+        setSettingsOpen(false);
+        setPlatform(null);
+      }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not save the privacy decision.', 'error');
+    }
+  }
+
   useEffect(() => {
+    let mounted = true;
+    void getPrivacyConsent().then((state) => { if (mounted) setPrivacyConsentState(state); });
+    return () => { mounted = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!hasCurrentPrivacyConsent(privacyConsent ?? null)) return;
     void refreshCollections();
     void refreshPlatform();
     void refreshStorage();
@@ -101,7 +133,7 @@ export default function App() {
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onFocus);
     return () => { browser.storage.onChanged.removeListener(onChanged); browser.tabs.onActivated.removeListener(onActivated); browser.tabs.onUpdated.removeListener(onUpdated); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus); };
-  }, []);
+  }, [privacyConsent]);
 
   useEffect(() => { if (store.selectedCollectionId) void browser.storage.local.set({ cliprelay_selected_collection: store.selectedCollectionId }); }, [store.selectedCollectionId]);
   useEffect(() => { if (store.selectedCollectionId) void refreshItems(store.selectedCollectionId); }, [store.selectedCollectionId]);
@@ -223,6 +255,41 @@ export default function App() {
   async function handleMove(itemId: string, dir: -1 | 1) { await moveItem(itemId, dir); if (selectedCollection) await refreshItems(selectedCollection.id); }
   async function handleClearAll() { if (!confirm('Clear all ClipRelay local data? This cannot be undone.')) return; await clearAllData(); store.setSelectedCollectionId(null); await refreshCollections(); await refreshStorage(); showToast('All local data cleared.', 'success'); }
 
+  if (privacyConsent === undefined || !hasCurrentPrivacyConsent(privacyConsent)) {
+    const declined = privacyConsent?.decision === 'declined';
+    return (
+      <AppShell>
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5">
+          <div className="mx-auto max-w-[520px] rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+            <div className="text-[16px] font-semibold text-[var(--color-text)]">Privacy and data use</div>
+            <p className="mt-2 text-[12px] leading-5 text-[var(--color-text-secondary)]">
+              ClipRelay needs your permission before it can read selected webpage content or clipboard data, take screenshots, handle files and images, inspect writable destination editors, or transfer content to a website you explicitly choose.
+            </p>
+            <div className="mt-3 space-y-1.5 text-[12px] leading-5 text-[var(--color-text-secondary)]">
+              <div>• Content and files are kept in this browser’s local storage unless you transfer them.</div>
+              <div>• A destination website may upload or process an attachment after insertion under its own policy.</div>
+              <div>• ClipRelay has no account backend, analytics, telemetry, advertising, or data sale.</div>
+              <div>• You control each capture and transfer; ClipRelay never submits a prompt automatically.</div>
+            </div>
+            <button type="button" className="mt-3 text-[12px] font-medium text-[var(--color-accent)] underline" onClick={() => setPrivacySummaryOpen((value) => !value)} aria-expanded={privacySummaryOpen}>
+              {privacySummaryOpen ? 'Hide privacy summary' : 'View privacy summary'}
+            </button>
+            {privacySummaryOpen && <div className="mt-2 rounded-[8px] bg-[var(--color-surface-elevated)] p-3 text-[11px] leading-5 text-[var(--color-text-secondary)]">
+              <div>ClipRelay may use broad website access only to perform a capture or destination transfer that you start. It may read clipboard content only when you choose Paste content, capture visible tabs only when you choose Screenshot, and read/import files only when you choose Add files or a capture action. It stores content in IndexedDB and small control records in Chrome local storage. The extension does not monitor clipboard changes or send content to a ClipRelay server.</div>
+              <div className="mt-2">Transfers can use a destination’s editor, file input, clipboard, or drop mechanism when supported by Chrome and that site. Sites can immediately upload inserted files. Some browser pages and trusted file pickers cannot be automated.</div>
+              <div className="mt-2">Consent version {PRIVACY_CONSENT_VERSION} is stored locally. A future policy change will ask again. Declining or withdrawing consent does not delete your existing collections.</div>
+            </div>}
+            {declined && <div className="mt-3 rounded-[8px] border border-[var(--color-warning)]/30 bg-[var(--color-warning-soft)] px-3 py-2 text-[11px] leading-5 text-[var(--color-text-secondary)]">Consent is declined. Existing local collections are preserved; capture and transfer remain paused until you agree.</div>}
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button onClick={() => void updatePrivacyConsent('accepted')}>Agree &amp; Continue</Button>
+              <Button variant="outline" onClick={() => void updatePrivacyConsent('declined')}>Decline</Button>
+            </div>
+          </div>
+        </main>
+      </AppShell>
+    );
+  }
+
   const captureActions = {
     onSaveSelection: handleCaptureSelection,
     onScreenshot: handleScreenshot,
@@ -258,7 +325,7 @@ export default function App() {
             </div>
           )}
 
-          {settingsOpen && <SettingsPanel storage={storage} onClose={() => setSettingsOpen(false)} onClearAll={handleClearAll} theme={{ dark, system, setTheme }} />}
+          {settingsOpen && <SettingsPanel storage={storage} onClose={() => setSettingsOpen(false)} onClearAll={handleClearAll} onWithdrawConsent={() => { void updatePrivacyConsent('declined'); }} theme={{ dark, system, setTheme }} />}
 
           {!hasCollections && !store.loadingCollections ? (
             <div className="rounded-[12px] border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-8 text-center">

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui';
 import { BrandMark, BrandWordmark } from '@/components';
 import { Toaster, useToast } from '@/components/ui/Toast';
 import { createCollection, listCollections } from '@/database';
+import { getPrivacyConsent, hasCurrentPrivacyConsent } from '@/services/privacy-consent';
 
 const RESTRICTED_SCHEMES = ['chrome:', 'chrome-search:', 'chrome-extension:', 'edge:', 'about:', 'moz-extension:', 'brave:', 'vivaldi:'];
 function isRestrictedPage(url?: string): boolean { if (!url) return false; try { return RESTRICTED_SCHEMES.includes(new URL(url).protocol); } catch { return false; } }
@@ -17,8 +18,17 @@ export default function App() {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [consentRequired, setConsentRequired] = useState(true);
 
   async function load() {
+    const consent = await getPrivacyConsent();
+    const allowed = hasCurrentPrivacyConsent(consent);
+    setConsentRequired(!allowed);
+    if (!allowed) {
+      setPlatform('Privacy review required');
+      setCollection(null);
+      return;
+    }
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
     const url = tab?.url || '';
     setRestricted(isRestrictedPage(url));
@@ -66,6 +76,7 @@ export default function App() {
   };
 
   const captureSelection = async () => {
+    if (consentRequired) { await openSidePanel(); return; }
     const cols = await listCollections();
     if (!cols.length) { await ensureCollection(); return; }
     const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
@@ -81,6 +92,7 @@ export default function App() {
   };
 
   const openForAction = async () => {
+    if (consentRequired) { await openSidePanel(); return; }
     const cols = await listCollections();
     if (!cols.length) { await ensureCollection(); return; }
     await openSidePanel();
@@ -124,16 +136,18 @@ export default function App() {
         </div>
       ) : null}
 
-      {!collection && !creating ? (
+      {consentRequired ? (
+        <div className="mb-3 rounded-[10px] border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-[12px] leading-5 text-[var(--color-text-secondary)]">Open ClipRelay to review the privacy disclosure before capturing or transferring content.</div>
+      ) : !collection && !creating ? (
         <Button className="mb-3 w-full" onClick={() => setCreating(true)}><Plus size={15} />Create collection</Button>
       ) : (
         <Button className="mb-3 w-full" onClick={() => void openSidePanel()}><PanelRightOpen size={15} />Open ClipRelay</Button>
       )}
 
       <div className="grid grid-cols-1 gap-2">
-        <Button variant="secondary" className="w-full justify-start" onClick={() => void captureSelection()} disabled={restricted}><TextSelect size={14} className="text-[var(--color-text-secondary)]" />Save selection</Button>
-        <Button variant="secondary" className="w-full justify-start" onClick={() => void openForAction()} disabled={restricted}><Camera size={14} className="text-[var(--color-text-secondary)]" />Screenshot</Button>
-        <Button variant="secondary" className="w-full justify-start" onClick={() => void openForAction()}><FilePlus size={14} className="text-[var(--color-text-secondary)]" />Add files</Button>
+        <Button variant="secondary" className="w-full justify-start" onClick={() => void captureSelection()} disabled={restricted || consentRequired}><TextSelect size={14} className="text-[var(--color-text-secondary)]" />Save selection</Button>
+        <Button variant="secondary" className="w-full justify-start" onClick={() => void openForAction()} disabled={restricted || consentRequired}><Camera size={14} className="text-[var(--color-text-secondary)]" />Screenshot</Button>
+        <Button variant="secondary" className="w-full justify-start" onClick={() => void openForAction()} disabled={consentRequired}><FilePlus size={14} className="text-[var(--color-text-secondary)]" />Add files</Button>
       </div>
 
       <div className="mt-4 flex items-center gap-2 border-t border-[var(--color-border)] pt-3 text-[11px] text-[var(--color-text-secondary)]">

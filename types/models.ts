@@ -49,6 +49,8 @@ export interface Attachment {
   height?: number;
 }
 
+export type AttachmentMetadata = Omit<Attachment, 'blob'>;
+
 export interface CollectionWithStats extends Collection {
   itemCount: number;
   attachmentCount: number;
@@ -56,7 +58,7 @@ export interface CollectionWithStats extends Collection {
 }
 
 export interface ItemWithAttachments extends CollectionItem {
-  attachments: Attachment[];
+  attachments: AttachmentMetadata[];
 }
 
 export interface CaptureAttachmentPayload {

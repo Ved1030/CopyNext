@@ -33,6 +33,7 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@types/turndown": "^5.0.6",
@@ -40,7 +41,6 @@
     "sharp": "^0.35.6",
     "typescript": "^5.9.3",
     "vitest": "^5.1.2",
-    "web-ext": "^10.5.0",
     "wxt": "^0.21.3"
   }
 }

@@ -1,5 +1,7 @@
 ﻿import type { CapturePayload, ConversationCaptureResult, InsertMode, PlatformId, TransferMode, TransferResult } from './models';
 
+import type { PrivacyConsentDecision, PrivacyConsentState } from './privacy-consent';
+
 export type RuntimeMessage =
   | { type: 'PING' }
   | { type: 'ENSURE_CONNECTION'; payload: { tabId: number } }
@@ -12,11 +14,13 @@ export type RuntimeMessage =
   | { type: 'CONTEXT_CAPTURE'; payload: CapturePayload & { collectionId?: string } }
   | { type: 'GET_PLATFORM_INFO' }
   | { type: 'GET_TRANSFER_DIAGNOSTICS' }
-  | { type: 'TRANSFER_TO_PAGE'; payload: { operationId: string; expectedUrl?: string; expiresAt?: number; text: string; attachments: Array<{ filename: string; mimeType: string; dataBase64: string }>; mode: InsertMode } }
+  | { type: 'TRANSFER_TO_PAGE'; payload: { operationId: string; expectedUrl?: string; expiresAt?: number; text: string; attachments: Array<{ attachmentId?: string; filename: string; mimeType: string; dataBase64: string }>; mode: InsertMode } }
   | { type: 'PICK_COLLECTION_FOR_CAPTURE'; payload: { capture: CapturePayload } }
   | { type: 'OPEN_SIDE_PANEL' }
   | { type: 'START_MANUAL_DESTINATION_SELECTION' }
-  | { type: 'CANCEL_MANUAL_DESTINATION_SELECTION' };
+  | { type: 'CANCEL_MANUAL_DESTINATION_SELECTION' }
+  | { type: 'GET_PRIVACY_CONSENT' }
+  | { type: 'SET_PRIVACY_CONSENT'; payload: { decision: PrivacyConsentDecision } };
 
 export type RuntimeResponseMap = {
   PING: { ok: true };
@@ -35,6 +39,8 @@ export type RuntimeResponseMap = {
   OPEN_SIDE_PANEL: { ok: boolean; error?: string };
   START_MANUAL_DESTINATION_SELECTION: { ok: boolean; error?: string };
   CANCEL_MANUAL_DESTINATION_SELECTION: { ok: boolean };
+  GET_PRIVACY_CONSENT: { ok: boolean; state: PrivacyConsentState | null; currentVersion: number; error?: string };
+  SET_PRIVACY_CONSENT: { ok: boolean; state?: PrivacyConsentState; error?: string };
 };
 
 export type RuntimeMessageType = RuntimeMessage['type'];

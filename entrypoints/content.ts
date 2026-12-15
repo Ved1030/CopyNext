@@ -12,6 +12,9 @@ import { createSelectionConverter } from "@/utils/selection-markdown";
 import { detectDestinationCapabilities } from "@/adapters/capability-engine";
 import { getTransferDiagnostics } from "@/adapters/transfer-diagnostics";
 import type { TransferResult } from "@/types";
+import { isExtensionSender, validateContentMessage } from "@/services/runtime-validation";
+import { readBlobWithinLimit } from "@/utils/limited-response";
+import { hasCurrentPrivacyConsent, PRIVACY_CONSENT_REQUIRED_MESSAGE } from "@/services/privacy-consent";
 
 const turndown = createSelectionConverter();
 let activeTransferOperationId: string | null = null;
@@ -77,7 +80,9 @@ async function fetchAssetBytes(url: string) {
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
     const res = await fetch(url, {
-      credentials: "include",
+      // Preserve cookies for same-origin authenticated assets, but never send
+      // the source page's credentials to a cross-origin resource automatically.
+      credentials: "same-origin",
       signal: controller.signal,
     });
     if (!res.ok)
@@ -87,8 +92,8 @@ async function fetchAssetBytes(url: string) {
         ok: false,
         error: "Asset too large (20MB limit). Use Add files.",
       };
-    const blob = await res.blob();
-    if (blob.size > 20 * 1024 * 1024)
+    const blob = await readBlobWithinLimit(res, 20 * 1024 * 1024);
+    if (!blob)
       return { ok: false, error: "Asset too large (20MB limit)." };
     const buffer = await blob.arrayBuffer();
     const bytes = new Uint8Array(buffer);
@@ -172,14 +177,8 @@ export default defineContentScript({
   main(ctx) {
     const page = window as typeof window & { __copynextCleanup?: () => void };
     page.__copynextCleanup?.();
-    // Retire the previous release's optional message-button observer on upgrade.
-    const legacy = (window as any).__copynextMessageActionState;
-    legacy?.observer?.disconnect();
-    if (legacy?.timer !== undefined) clearTimeout(legacy.timer);
-    delete (window as any).__copynextMessageActionState;
-    document
-      .querySelectorAll("[data-copynext-message-action]")
-      .forEach((button) => button.remove());
+    let privacyConsentGranted = false;
+    let featureCleanup: (() => void) | null = null;
     let savedSelection: Range | null = null;
     let savedField: {
       element: HTMLInputElement | HTMLTextAreaElement;
@@ -210,7 +209,34 @@ export default defineContentScript({
           : null;
       selectionUrl = location.href;
     };
-    document.addEventListener("selectionchange", rememberSelection);
+    function activatePageFeatures() {
+      if (featureCleanup) return;
+      privacyConsentGranted = true;
+      // Retire the previous release's optional message-button observer only
+      // after consent allows webpage inspection.
+      const legacy = (window as any).__copynextMessageActionState;
+      legacy?.observer?.disconnect();
+      if (legacy?.timer !== undefined) clearTimeout(legacy.timer);
+      delete (window as any).__copynextMessageActionState;
+      document.querySelectorAll("[data-copynext-message-action]").forEach((button) => button.remove());
+      const focusCleanup = installFocusTracking(document);
+      document.addEventListener("selectionchange", rememberSelection);
+      featureCleanup = () => {
+        document.removeEventListener("selectionchange", rememberSelection);
+        focusCleanup();
+        savedSelection = null;
+        savedField = null;
+        lastValidEditor = null;
+        privacyConsentGranted = false;
+      };
+    }
+
+    function deactivatePageFeatures() {
+      cancelManualDestinationSelection();
+      featureCleanup?.();
+      featureCleanup = null;
+      privacyConsentGranted = false;
+    }
 
     let manualDestCleanup: (() => void) | null = null;
     let manualDestResolve:
@@ -381,7 +407,19 @@ export default defineContentScript({
     const listener: Parameters<
       typeof browser.runtime.onMessage.addListener
     >[0] = (message: any, _sender, sendResponse) => {
-      if (!message || typeof message !== "object") return;
+      if (!isExtensionSender(_sender, browser.runtime.id)) return;
+      if (message?.type === "PRIVACY_CONSENT_UPDATED") {
+        if (message.accepted) activatePageFeatures();
+        else deactivatePageFeatures();
+        sendResponse({ ok: true });
+        return true;
+      }
+      if (!privacyConsentGranted) {
+        sendResponse({ ok: false, error: PRIVACY_CONSENT_REQUIRED_MESSAGE });
+        return true;
+      }
+      const validation = validateContentMessage(message);
+      if (!validation.ok) { sendResponse({ ok: false, error: validation.error }); return true; }
       const adapter = getAdapterForUrl(location.href);
 
       if (message.type === "PING") {
@@ -734,8 +772,14 @@ export default defineContentScript({
       } catch {
         /* old extension context */
       }
-      document.removeEventListener("selectionchange", rememberSelection);
+      deactivatePageFeatures();
     };
     ctx.onInvalidated(page.__copynextCleanup);
+    // Content scripts cannot read restricted TRUSTED_CONTEXTS storage directly.
+    // Ask the service worker for consent metadata only; no page content crosses
+    // this handshake.
+    void browser.runtime.sendMessage({ type: "GET_PRIVACY_CONSENT" }).then((response: any) => {
+      if (hasCurrentPrivacyConsent(response?.state ?? null)) activatePageFeatures();
+    }).catch(() => {});
   },
 });

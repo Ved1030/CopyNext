@@ -20,11 +20,14 @@ export async function deleteAttachment(id: string): Promise<void> {
 }
 
 export async function getStorageUsage(): Promise<{ bytes: number; collections: number; items: number; attachments: number }> {
-  const [collections, items, attachments] = await Promise.all([
-    db.collections.count(), db.items.count(), db.attachments.toArray(),
-  ]);
-  const bytes = attachments.reduce((sum, a) => sum + (a.size || a.blob?.size || 0), 0);
-  return { bytes, collections, items, attachments: attachments.length };
+  const [collections, items] = await Promise.all([db.collections.count(), db.items.count()]);
+  let bytes = 0;
+  let attachments = 0;
+  await db.attachments.toCollection().each((attachment) => {
+    attachments += 1;
+    bytes += attachment.size || attachment.blob?.size || 0;
+  });
+  return { bytes, collections, items, attachments };
 }
 
 export async function clearAllData(): Promise<void> {

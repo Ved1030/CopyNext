@@ -1,28 +1,35 @@
 ﻿import { db } from './db';
-import type { Attachment, CapturePayload, CollectionItem, ItemWithAttachments } from '@/types';
+import type { Attachment, AttachmentMetadata, CapturePayload, CollectionItem, ItemWithAttachments } from '@/types';
 import { now, uid, dataBase64ToBlob, sha256Hex } from '@/utils';
 import { touchCollection } from './collection.repository';
 
 export async function listItems(collectionId: string): Promise<ItemWithAttachments[]> {
   const items = await db.items.where('collectionId').equals(collectionId).sortBy('position');
   const ids = items.map((i) => i.id);
-  const atts = ids.length ? await db.attachments.where('itemId').anyOf(ids).toArray() : [];
-  const byItem = new Map<string, Attachment[]>();
-  for (const a of atts) {
-    const arr = byItem.get(a.itemId) ?? [];
-    arr.push(a);
-    byItem.set(a.itemId, arr);
+  const byItem = new Map<string, AttachmentMetadata[]>();
+  if (ids.length) {
+    // The side panel only needs attachment metadata. Stream records one at a
+    // time so large Blobs do not remain in React state after this query.
+    await db.attachments.where('itemId').anyOf(ids).each((attachment) => {
+      const { blob: _blob, ...metadata } = attachment;
+      const arr = byItem.get(attachment.itemId) ?? [];
+      arr.push(metadata);
+      byItem.set(attachment.itemId, arr);
+    });
   }
   return items.map((item) => ({ ...item, attachments: byItem.get(item.id) ?? [] }));
 }
 
 async function addAttachments(itemId: string, createdAt: number, payload: CapturePayload) {
+  const seen = new Set<string>();
   for (const att of payload.attachments ?? []) {
     const blob = dataBase64ToBlob(att.dataBase64, att.mimeType);
     const checksum = att.checksum || await sha256Hex(blob);
-    // dedupe within same item by checksum+mime+size
-    const existing = await db.attachments.where('itemId').equals(itemId).toArray();
-    if (existing.some((e) => e.checksum && e.checksum === checksum && e.size === blob.size)) continue;
+    // New items have no existing attachment records. Keep duplicate
+    // prevention in memory instead of re-reading the table for every file.
+    const key = `${checksum}:${blob.size}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     const attachment: Attachment = {
       id: uid('att'),
       itemId,
@@ -119,10 +126,12 @@ export async function addItemWithBlobs(
   };
   await db.transaction('rw', db.items, db.attachments, db.collections, async () => {
     await db.items.add(item);
+    const seen = new Set<string>();
     for (const a of prepared) {
       const checksum = a.checksum;
-      const existingAtts = await db.attachments.where('itemId').equals(item.id).toArray();
-      if (existingAtts.some((e) => e.checksum && e.checksum === checksum && e.size === a.blob.size)) continue;
+      const key = `${checksum}:${a.blob.size}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
       await db.attachments.add({ id: uid('att'), itemId: item.id, filename: a.filename, mimeType: a.mimeType, size: a.blob.size, blob: a.blob, createdAt: t, checksum });
     }
     await touchCollection(collectionId);

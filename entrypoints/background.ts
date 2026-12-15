@@ -4,6 +4,8 @@ import { bounded, ensureContentConnection } from '@/services/connection';
 import { browser } from 'wxt/browser';
 import { detectPlatform } from '@/adapters/platform-shared';
 import type { CapturePayload, RuntimeMessage } from '@/types';
+import { isExtensionPageSender, isExtensionSender } from '@/services/runtime-validation';
+import { getPrivacyConsent, hasCurrentPrivacyConsent, PRIVACY_CONSENT_REQUIRED_MESSAGE, PRIVACY_CONSENT_VERSION, setPrivacyConsent } from '@/services/privacy-consent';
 
 const MENU_SELECTION = 'cliprelay-capture-selection';
 const MENU_IMAGE = 'cliprelay-capture-image';
@@ -17,6 +19,7 @@ async function getActiveTab() {
 }
 
 async function deliverCapture(capture: CapturePayload) {
+  if (!hasCurrentPrivacyConsent(await getPrivacyConsent())) throw new Error(PRIVACY_CONSENT_REQUIRED_MESSAGE);
   const state = await browser.storage.local.get('cliprelay_selected_collection');
   const id = state.cliprelay_selected_collection;
   if (typeof id === 'string' && await db.collections.get(id)) {
@@ -34,7 +37,13 @@ async function ensureContextMenus() {
   browser.contextMenus.create({ id: MENU_IMAGE, title: 'Save image to ClipRelay', contexts: ['image'] });
 }
 
+async function restrictLocalStorage() {
+  const storage = browser.storage.local as typeof browser.storage.local & { setAccessLevel?: (options: { accessLevel: 'TRUSTED_CONTEXTS' | 'TRUSTED_AND_UNTRUSTED_CONTEXTS' }) => Promise<void> };
+  if (storage.setAccessLevel) await storage.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+}
+
 export default defineBackground(() => {
+  void restrictLocalStorage().catch(() => { /* older browsers may not expose storage access levels */ });
   browser.runtime.onInstalled.addListener(() => { void ensureContextMenus(); });
   browser.runtime.onStartup?.addListener?.(() => { void ensureContextMenus(); });
 
@@ -52,6 +61,10 @@ export default defineBackground(() => {
     if (!tab?.id) return;
     if (browser.sidePanel?.open && tab.windowId !== undefined) void browser.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
     try {
+      if (!hasCurrentPrivacyConsent(await getPrivacyConsent())) {
+        await browser.storage.local.set({ cliprelay_last_error: PRIVACY_CONSENT_REQUIRED_MESSAGE });
+        return;
+      }
       await ensureContentConnection(tab.id);
       if (info.menuItemId === MENU_SELECTION) {
         let res = await bounded(browser.tabs.sendMessage(tab.id, { type: 'CAPTURE_SELECTION' }, { frameId: 0 }), 20000) as any;
@@ -78,13 +91,17 @@ export default defineBackground(() => {
     }
   });
 
-  browser.runtime.onMessage.addListener((message: RuntimeMessage, _sender, sendResponse) => {
-    if (!message || !['ENSURE_CONNECTION', 'PING', 'GET_ACTIVE_TAB', 'OPEN_SIDE_PANEL'].includes(message.type)) return;
+  browser.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
+    const isConsentRead = !!message && typeof message === 'object' && (message as { type?: unknown }).type === 'GET_PRIVACY_CONSENT';
+    if (!isExtensionPageSender(_sender, browser.runtime.id, browser.runtime.getURL('/')) && !(isConsentRead && isExtensionSender(_sender, browser.runtime.id))) { sendResponse({ ok: false, error: 'ClipRelay accepts privileged requests only from its own extension pages.' }); return true; }
+    const request = message as Partial<RuntimeMessage> & { type?: string; payload?: { tabId?: unknown } };
+    if (!request || !['ENSURE_CONNECTION', 'PING', 'GET_ACTIVE_TAB', 'OPEN_SIDE_PANEL', 'GET_PRIVACY_CONSENT', 'SET_PRIVACY_CONSENT'].includes(request.type || '')) { sendResponse({ ok: false, error: 'Unknown ClipRelay request.' }); return true; }
+    if (request.type === 'ENSURE_CONNECTION' && (!request.payload || typeof request.payload.tabId !== 'number' || !Number.isInteger(request.payload.tabId) || request.payload.tabId <= 0)) { sendResponse({ ok: false, error: 'Invalid destination tab.' }); return true; }
     (async () => {
-      switch (message.type) {
+      switch (request.type) {
         case 'ENSURE_CONNECTION':
-          if (!_sender.url?.startsWith(browser.runtime.getURL('/'))) throw new Error('Connection recovery is available only from ClipRelay extension pages.');
-          await ensureContentConnection(message.payload.tabId);
+          if (!hasCurrentPrivacyConsent(await getPrivacyConsent())) { sendResponse({ ok: false, error: PRIVACY_CONSENT_REQUIRED_MESSAGE }); return; }
+          await ensureContentConnection(request.payload!.tabId as number);
           sendResponse({ ok: true });
           return;
         case 'PING':
@@ -104,6 +121,21 @@ export default defineBackground(() => {
           } else {
             sendResponse({ ok: false, error: 'Side panel not available in this browser context.' });
           }
+          return;
+        }
+        case 'GET_PRIVACY_CONSENT': {
+          sendResponse({ ok: true, state: await getPrivacyConsent(), currentVersion: PRIVACY_CONSENT_VERSION });
+          return;
+        }
+        case 'SET_PRIVACY_CONSENT': {
+          const decision = (request as any).payload?.decision;
+          if (decision !== 'accepted' && decision !== 'declined') { sendResponse({ ok: false, error: 'Invalid privacy consent decision.' }); return; }
+          const state = await setPrivacyConsent(decision);
+          const active = await getActiveTab();
+          if (active?.id) {
+            void browser.tabs.sendMessage(active.id, { type: 'PRIVACY_CONSENT_UPDATED', accepted: decision === 'accepted' }, { frameId: 0 }).catch(() => {});
+          }
+          sendResponse({ ok: true, state });
           return;
         }
         default:

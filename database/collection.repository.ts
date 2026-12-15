@@ -4,22 +4,20 @@ import { now, uid } from '@/utils';
 
 export async function listCollections(): Promise<CollectionWithStats[]> {
   const collections = await db.collections.orderBy('updatedAt').reverse().toArray();
-  const items = await db.items.toArray();
-  const attachments = await db.attachments.toArray();
   const itemCount = new Map<string, number>();
   const attachmentCount = new Map<string, number>();
   const bytes = new Map<string, number>();
   const itemToCollection = new Map<string, string>();
-  for (const it of items) {
-    itemCount.set(it.collectionId, (itemCount.get(it.collectionId) ?? 0) + 1);
-    itemToCollection.set(it.id, it.collectionId);
-  }
-  for (const a of attachments) {
-    const colId = itemToCollection.get(a.itemId);
-    if (!colId) continue;
+  await db.items.toCollection().each((item) => {
+    itemCount.set(item.collectionId, (itemCount.get(item.collectionId) ?? 0) + 1);
+    itemToCollection.set(item.id, item.collectionId);
+  });
+  await db.attachments.toCollection().each((attachment) => {
+    const colId = itemToCollection.get(attachment.itemId);
+    if (!colId) return;
     attachmentCount.set(colId, (attachmentCount.get(colId) ?? 0) + 1);
-    bytes.set(colId, (bytes.get(colId) ?? 0) + (a.size || 0));
-  }
+    bytes.set(colId, (bytes.get(colId) ?? 0) + (attachment.size || 0));
+  });
   return collections.map((c) => ({
     ...c,
     itemCount: itemCount.get(c.id) ?? 0,
@@ -59,13 +57,20 @@ export async function duplicateCollection(id: string): Promise<Collection | unde
   const t = now();
   const newCollection: Collection = { ...source, id: uid('col'), name: `${source.name} (copy)`, createdAt: t, updatedAt: t };
   const items = await db.items.where('collectionId').equals(id).sortBy('position');
+  const sourceItemIds = items.map((item) => item.id);
+  const sourceAttachments = sourceItemIds.length ? await db.attachments.where('itemId').anyOf(sourceItemIds).toArray() : [];
+  const attachmentsByItem = new Map<string, typeof sourceAttachments>();
+  for (const attachment of sourceAttachments) {
+    const list = attachmentsByItem.get(attachment.itemId) ?? [];
+    list.push(attachment);
+    attachmentsByItem.set(attachment.itemId, list);
+  }
   await db.transaction('rw', db.collections, db.items, db.attachments, async () => {
     await db.collections.add(newCollection);
     for (const item of items) {
       const newItemId = uid('item');
       await db.items.add({ ...item, id: newItemId, collectionId: newCollection.id, createdAt: t, updatedAt: t });
-      const atts = await db.attachments.where('itemId').equals(item.id).toArray();
-      for (const a of atts) {
+      for (const a of attachmentsByItem.get(item.id) ?? []) {
         await db.attachments.add({ ...a, id: uid('att'), itemId: newItemId, createdAt: t, blob: a.blob });
       }
     }

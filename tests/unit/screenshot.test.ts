@@ -3,6 +3,7 @@ const mocks = vi.hoisted(() => ({ capture: vi.fn(), tab: vi.fn(), save: vi.fn() 
 vi.mock('wxt/browser', () => ({ browser: { tabs: { captureVisibleTab: mocks.capture } } }));
 vi.mock('@/services/messaging.service', () => ({ getActiveTab: mocks.tab }));
 vi.mock('@/services/capture.service', () => ({ saveCaptureToCollection: mocks.save }));
+vi.mock('@/services/privacy-consent', () => ({ assertPrivacyConsent: vi.fn().mockResolvedValue(undefined) }));
 import { saveScreenshot } from '@/services/screenshot.service';
 beforeEach(() => {
   vi.resetAllMocks();

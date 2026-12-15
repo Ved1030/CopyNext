@@ -10,14 +10,7 @@ export default defineConfig({
     name: 'ClipRelay',
     description: 'Copy anything. Paste anywhere. Private local-first multimedia clipboard for text, images, PDFs, and files.',
     permissions: ['storage', 'contextMenus', 'activeTab', 'scripting', 'sidePanel', 'tabs'],
-    host_permissions: [
-      '<all_urls>',
-      'https://chatgpt.com/*',
-      'https://chat.openai.com/*',
-      'https://claude.ai/*',
-      'https://gemini.google.com/*',
-      'https://chat.deepseek.com/*',
-    ],
+    host_permissions: ['<all_urls>'],
     action: {
       default_title: 'ClipRelay',
     },

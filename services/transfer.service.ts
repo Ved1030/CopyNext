@@ -5,6 +5,7 @@ import { db } from '@/database';
 import { detectPlatform, supportsConversationCapture } from '@/adapters/platform-shared';
 import { formatTransferText } from './transfer-format';
 import { shouldBlockTransfer } from './transfer-guard';
+import { getPrivacyConsent, hasCurrentPrivacyConsent, privacyConsentRequired } from './privacy-consent';
 
 export const TRANSFER_TIMEOUT_MS = 30_000;
 const activeTransfers = new Map<number, string>();
@@ -33,6 +34,7 @@ export function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message =
 }
 
 export async function getActivePlatformInfo(): Promise<ActivePlatformInfo> {
+  if (!hasCurrentPrivacyConsent(await getPrivacyConsent())) return { ok: false, platform: 'generic', label: 'Privacy consent required', canInsertText: false, canAttachFiles: false, canCaptureConversation: false, supportsConversationCapture: false, contentScriptConnected: false, error: privacyConsentRequired().message };
   const tab = await getActiveTab();
   const detected = detectPlatform(tab?.url);
   const supportedConversation = supportsConversationCapture(detected.platform);
@@ -54,6 +56,7 @@ export async function transferCollectionToActiveTab(args: {
   expectedTabId?: number;
   expectedUrl?: string;
 }): Promise<TransferResult> {
+  if (!hasCurrentPrivacyConsent(await getPrivacyConsent())) return { ok: false, platform: 'generic', textInserted: false, attachments: [], warnings: [], error: privacyConsentRequired().message };
   const tab = await getActiveTab();
   if (!tab?.id) return { ok: false, platform: 'generic', textInserted: false, attachments: [], warnings: [], error: 'No active tab found.' };
   const platform = detectPlatform(tab.url).platform;
@@ -67,18 +70,26 @@ export async function transferCollectionToActiveTab(args: {
     const items = (await db.items.bulkGet(args.itemIds)).filter(Boolean);
     const ordered = args.itemIds.map((id) => items.find((i) => i!.id === id)).filter(Boolean) as NonNullable<typeof items[number]>[];
     const attachments = await db.attachments.where('itemId').anyOf(args.itemIds).toArray();
-    const byItem = new Map<string, typeof attachments>();
-    for (const a of attachments) byItem.set(a.itemId, [...(byItem.get(a.itemId) ?? []), a]);
-    const text = formatTransferText(ordered as any[], byItem, args.format, args.formatOptions);
-    const attachmentPayloads: Array<{ attachmentId: string; filename: string; mimeType: string; dataBase64: string; size: number }> = [];
-    for (const item of ordered as any[]) {
-      for (const a of byItem.get(item.id) ?? []) {
-        if (a.blob.size > 25 * 1024 * 1024) throw new Error(`${a.filename} exceeds the 25 MB transfer limit. Download and upload it manually.`);
-        // Distinct selected attachments remain distinct even when their visible
-        // metadata is identical. The stored attachment ID is their logical key.
-        attachmentPayloads.push({ attachmentId: String(a.id), filename: a.filename, mimeType: a.mimeType, dataBase64: await blobToDataBase64(a.blob), size: a.blob.size });
-      }
+    const byItem = new Map<string, Array<{ filename: string; mimeType: string; size: number }>>();
+    const payloadByItem = new Map<string, Array<{ attachmentId: string; filename: string; mimeType: string; dataBase64: string; size: number }>>();
+    // Metadata is retained for formatting; Blob-bearing records are released
+    // from the working array as soon as each selected file is encoded.
+    for (let index = 0; index < attachments.length; index++) {
+      const attachment = attachments[index];
+      if (!attachment) continue;
+      const size = attachment.blob.size;
+      if (size > 25 * 1024 * 1024) throw new Error(`${attachment.filename} exceeds the 25 MB transfer limit. Download and upload it manually.`);
+      const metadata = { filename: attachment.filename, mimeType: attachment.mimeType, size };
+      const itemMetadata = byItem.get(attachment.itemId) ?? [];
+      itemMetadata.push(metadata);
+      byItem.set(attachment.itemId, itemMetadata);
+      const itemPayload = payloadByItem.get(attachment.itemId) ?? [];
+      itemPayload.push({ attachmentId: String(attachment.id), ...metadata, dataBase64: await blobToDataBase64(attachment.blob) });
+      payloadByItem.set(attachment.itemId, itemPayload);
+      attachments[index] = undefined as never;
     }
+    const text = formatTransferText(ordered as any[], byItem, args.format, args.formatOptions);
+    const attachmentPayloads = ordered.flatMap((item) => payloadByItem.get(item.id) ?? []);
     if (!text.trim() && attachmentPayloads.length === 0) return { ok: false, operationId, platform, textInserted: false, attachments: [], warnings: [], error: 'Nothing to transfer. Select items with text or supported attachments.' };
     const response = await withTimeout(sendMessageToTab(tab.id, { type: 'TRANSFER_TO_PAGE', payload: { operationId, expectedUrl: tab.url, expiresAt: Date.now() + TRANSFER_TIMEOUT_MS, text, attachments: attachmentPayloads, mode: args.mode } }), TRANSFER_TIMEOUT_MS);
     if (!response || response.operationId !== operationId) return { ok: false, operationId, platform, textInserted: false, attachments: [], warnings: [], error: 'Stale transfer response ignored. Verify the destination before trying again.' };

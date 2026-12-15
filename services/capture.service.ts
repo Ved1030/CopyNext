@@ -1,7 +1,9 @@
 import { sha256Hex, blobToDataBase64 } from '@/utils';
 import { addItemWithBlobs } from '@/database';
 import type { CapturePayload } from '@/types';
+import { assertPrivacyConsent } from './privacy-consent';
 export async function saveCaptureToCollection(collectionId: string, capture: CapturePayload) {
+  await assertPrivacyConsent();
   const attachments = [] as Array<{ filename: string; mimeType: string; blob: Blob; checksum?: string }>;
   for (const a of (capture.attachments || [])) {
     if (a.status === 'unavailable' || !a.dataBase64) throw new Error('Original attachment bytes are unavailable. Use Add files.');
@@ -15,6 +17,7 @@ export async function saveCaptureToCollection(collectionId: string, capture: Cap
 }
 
 export async function saveFilesToCollection(collectionId: string, files: FileList | File[], _sourceUrl?: string) {
+  await assertPrivacyConsent();
   const arr = Array.from(files as any as File[]);
   let saved = 0;
   for (const file of arr) {

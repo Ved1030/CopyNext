@@ -2,8 +2,10 @@ import { browser } from 'wxt/browser';
 import { getActiveTab } from './messaging.service';
 import { saveCaptureToCollection } from './capture.service';
 import { bounded } from './connection';
+import { assertPrivacyConsent } from './privacy-consent';
 
 export async function saveScreenshot(collectionId: string) {
+  await assertPrivacyConsent();
   const tab = await getActiveTab();
   if (!tab?.id || tab.windowId === undefined || !/^https?:/.test(tab.url || '')) throw new Error('Open a webpage before taking a screenshot.');
   const dataUrl = await bounded(browser.tabs.captureVisibleTab(tab.windowId, { format: 'png' }), 10000);

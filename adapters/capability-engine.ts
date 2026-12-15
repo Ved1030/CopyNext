@@ -72,13 +72,14 @@ function enabledFileInput(input: HTMLInputElement): boolean {
   return !input.disabled && !input.readOnly && !input.hasAttribute('disabled') && !input.hasAttribute('readonly');
 }
 
-export function resolveFileInputsForComposer(editor: HTMLElement | null, files: File[] = [], doc: Document = document): HTMLInputElement[] {
+export function resolveFileInputsForComposer(editor: HTMLElement | null, files: File[] = [], doc: Document = document, discoveredRoots?: Array<Document | ShadowRoot>): HTMLInputElement[] {
   if (!editor || !isWritableEditor(editor, { allowSearchFields: true })) return [];
-  const allInputs = roots(doc).flatMap((root) => Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]')))
+  const rootList = discoveredRoots ?? roots(doc);
+  const allInputs = rootList.flatMap((root) => Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]')))
     .filter((input) => enabledFileInput(input) && associated(editor, input))
     .filter((input) => accepts(input, files));
-  const controls = resolveAttachmentControls(editor, doc);
-  const candidates = allInputs.length ? allInputs : roots(doc).flatMap((root) => Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]')))
+  const controls = resolveAttachmentControls(editor, doc, rootList);
+  const candidates = allInputs.length ? allInputs : rootList.flatMap((root) => Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]')))
     .filter((input) => enabledFileInput(input) && accepts(input, files))
     .filter((input) => {
       const label = textOf(input);
@@ -100,9 +101,10 @@ export function resolveFileInputsForComposer(editor: HTMLElement | null, files: 
   return scored.filter((candidate) => candidate.score >= 0).map((candidate) => candidate.input);
 }
 
-export function resolveAttachmentControls(editor: HTMLElement | null, doc: Document = document): HTMLElement[] {
+export function resolveAttachmentControls(editor: HTMLElement | null, doc: Document = document, discoveredRoots?: Array<Document | ShadowRoot>): HTMLElement[] {
   if (!editor) return [];
-  return roots(doc).flatMap((root) => Array.from(root.querySelectorAll<HTMLElement>('button, [role="button"], [tabindex]')))
+  const rootList = discoveredRoots ?? roots(doc);
+  return rootList.flatMap((root) => Array.from(root.querySelectorAll<HTMLElement>('button, [role="button"], [tabindex]')))
     .filter((element) => associated(editor, element))
     .filter((element) => {
       const label = textOf(element);
@@ -110,17 +112,19 @@ export function resolveAttachmentControls(editor: HTMLElement | null, doc: Docum
     });
 }
 
-export function resolveDropZones(editor: HTMLElement | null, doc: Document = document): HTMLElement[] {
+export function resolveDropZones(editor: HTMLElement | null, doc: Document = document, discoveredRoots?: Array<Document | ShadowRoot>): HTMLElement[] {
   if (!editor) return [];
-  return roots(doc).flatMap((root) => Array.from(root.querySelectorAll<HTMLElement>('[data-dropzone], [data-drop-zone], [role="region"], [aria-label*="drop" i]')))
+  const rootList = discoveredRoots ?? roots(doc);
+  return rootList.flatMap((root) => Array.from(root.querySelectorAll<HTMLElement>('[data-dropzone], [data-drop-zone], [role="region"], [aria-label*="drop" i]')))
     .filter((element) => associated(editor, element));
 }
 
 export function detectDestinationCapabilities(platform: PlatformId, doc: Document = document): DestinationCapabilities {
   const editor = resolveComposerForPlatform(platform, doc);
-  const fileInputs = resolveFileInputsForComposer(editor, [], doc);
-  const attachmentControls = resolveAttachmentControls(editor, doc);
-  const dropZones = resolveDropZones(editor, doc);
+  const discoveredRoots = roots(doc);
+  const fileInputs = resolveFileInputsForComposer(editor, [], doc, discoveredRoots);
+  const attachmentControls = resolveAttachmentControls(editor, doc, discoveredRoots);
+  const dropZones = resolveDropZones(editor, doc, discoveredRoots);
   const acceptsValues = fileInputs.map((input) => (input.getAttribute('accept') || '').toLowerCase()).join(',');
   return {
     editor,
@@ -138,19 +142,27 @@ export function detectDestinationCapabilities(platform: PlatformId, doc: Documen
 }
 
 export async function waitForDynamicFileInput(editor: HTMLElement, doc: Document, files: File[] = [], timeoutMs = 1200): Promise<HTMLInputElement[]> {
-  const controls = resolveAttachmentControls(editor, doc);
+  const initialRoots = roots(doc);
+  const controls = resolveAttachmentControls(editor, doc, initialRoots);
   if (!controls.length) return [];
-  const before = new Set(roots(doc).flatMap((root) => Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]'))));
+  const before = new Set(initialRoots.flatMap((root) => Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]'))));
   for (const control of controls) {
     const found = await new Promise<HTMLInputElement[]>((resolve) => {
       let settled = false;
+      let scanQueued = false;
       const finish = (value: HTMLInputElement[]) => { if (settled) return; settled = true; observer.disconnect(); clearTimeout(timer); resolve(value); };
-      const observer = new MutationObserver(() => {
+      const scan = () => {
+        scanQueued = false;
         const next = roots(doc).flatMap((root) => Array.from(root.querySelectorAll<HTMLInputElement>('input[type="file"]')))
           .filter((input) => !before.has(input) && enabledFileInput(input) && accepts(input, files));
         if (next.length) finish(next);
+      };
+      const observer = new MutationObserver(() => {
+        if (scanQueued) return;
+        scanQueued = true;
+        queueMicrotask(scan);
       });
-      for (const root of roots(doc)) {
+      for (const root of initialRoots) {
         const target = root.nodeType === 9 ? (root as Document).documentElement : root;
         if (target) observer.observe(target, { childList: true, subtree: true });
       }

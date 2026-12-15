@@ -12,6 +12,11 @@ test('built extension captures, reconnects, and transfers without submitting', a
   });
   let context = await launch();
   try {
+    const unexpectedNetworkRequests: string[] = [];
+    context.on('request', (request) => {
+      const url = request.url();
+      if (/^https?:/i.test(url) && !url.startsWith('http://copynext.test/')) unexpectedNetworkRequests.push(url);
+    });
     const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
     const extensionId = new URL(worker.url()).host;
     const page = await context.newPage();
@@ -23,6 +28,7 @@ test('built extension captures, reconnects, and transfers without submitting', a
     });
     const panel = await context.newPage();
     await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    expect(await panel.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'SET_PRIVACY_CONSENT', payload: { decision: 'accepted' } }))).toMatchObject({ ok: true, state: { decision: 'accepted', version: 1 } });
     const connect = () => panel.evaluate((id) => (globalThis as any).chrome.runtime.sendMessage({ type: 'ENSURE_CONNECTION', payload: { tabId: id } }), tabId);
     const connection = await connect();
     expect(connection, JSON.stringify(connection)).toMatchObject({ ok: true });
@@ -59,6 +65,7 @@ test('built extension captures, reconnects, and transfers without submitting', a
       return (globalThis as any).chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
     });
     expect(image).toMatch(/^data:image\/png;base64,/);
+    expect(unexpectedNetworkRequests).toEqual([]);
     console.log('Verified Chrome visible-tab PNG capture.');
   } finally { await context.close(); }
 });
