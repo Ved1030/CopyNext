@@ -1,7 +1,7 @@
 import { getActiveTab, sendMessageToTab } from './messaging.service';
 import type { InsertMode, TransferFormatOptions, TransferResult } from '@/types';
 import { blobToDataBase64 } from '@/utils';
-import { db } from '@/database';
+import { db, encryptedGetItemsByIds, listAttachmentsForItem, resolveEncryptedStorageMode } from '@/database';
 import { detectPlatform, supportsConversationCapture } from '@/adapters/platform-shared';
 import { formatTransferText } from './transfer-format';
 import { shouldBlockTransfer } from './transfer-guard';
@@ -67,9 +67,10 @@ export async function transferCollectionToActiveTab(args: {
   const operationId = `transfer_${crypto.randomUUID()}`;
   activeTransfers.set(tab.id, operationId);
   try {
-    const items = (await db.items.bulkGet(args.itemIds)).filter(Boolean);
+    const encryptedMode = await resolveEncryptedStorageMode();
+    const items = encryptedMode ? await encryptedGetItemsByIds(args.itemIds) : (await db.items.bulkGet(args.itemIds)).filter(Boolean);
     const ordered = args.itemIds.map((id) => items.find((i) => i!.id === id)).filter(Boolean) as NonNullable<typeof items[number]>[];
-    const attachments = await db.attachments.where('itemId').anyOf(args.itemIds).toArray();
+    const attachments = encryptedMode ? (await Promise.all(args.itemIds.map((id) => listAttachmentsForItem(id)))).flat() : await db.attachments.where('itemId').anyOf(args.itemIds).toArray();
     const byItem = new Map<string, Array<{ filename: string; mimeType: string; size: number }>>();
     const payloadByItem = new Map<string, Array<{ attachmentId: string; filename: string; mimeType: string; dataBase64: string; size: number }>>();
     // Metadata is retained for formatting; Blob-bearing records are released

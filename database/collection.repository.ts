@@ -1,8 +1,11 @@
 ﻿import { db } from './db';
 import type { Collection, CollectionWithStats } from '@/types';
 import { now, uid } from '@/utils';
+import { resolveEncryptedStorageMode } from './encryption-mode';
+import { encryptedCreateCollection, encryptedDeleteCollection, encryptedDuplicateCollection, encryptedGetCollection, encryptedListCollections, encryptedRenameCollection, encryptedTouchCollection } from './encrypted.repository';
 
 export async function listCollections(): Promise<CollectionWithStats[]> {
+  if (await resolveEncryptedStorageMode()) return encryptedListCollections();
   const collections = await db.collections.orderBy('updatedAt').reverse().toArray();
   const itemCount = new Map<string, number>();
   const attachmentCount = new Map<string, number>();
@@ -27,10 +30,12 @@ export async function listCollections(): Promise<CollectionWithStats[]> {
 }
 
 export async function getCollection(id: string): Promise<Collection | undefined> {
+  if (await resolveEncryptedStorageMode()) return encryptedGetCollection(id);
   return db.collections.get(id);
 }
 
 export async function createCollection(name: string, description?: string): Promise<Collection> {
+  if (await resolveEncryptedStorageMode()) return encryptedCreateCollection(name, description);
   const t = now();
   const collection: Collection = { id: uid('col'), name: name.trim(), description: description?.trim() || undefined, createdAt: t, updatedAt: t };
   await db.collections.add(collection);
@@ -38,10 +43,12 @@ export async function createCollection(name: string, description?: string): Prom
 }
 
 export async function renameCollection(id: string, name: string): Promise<void> {
+  if (await resolveEncryptedStorageMode()) return encryptedRenameCollection(id, name);
   await db.collections.update(id, { name: name.trim(), updatedAt: now() });
 }
 
 export async function deleteCollection(id: string): Promise<void> {
+  if (await resolveEncryptedStorageMode()) return encryptedDeleteCollection(id);
   await db.transaction('rw', db.collections, db.items, db.attachments, async () => {
     const items = await db.items.where('collectionId').equals(id).toArray();
     const itemIds = items.map((i) => i.id);
@@ -52,6 +59,7 @@ export async function deleteCollection(id: string): Promise<void> {
 }
 
 export async function duplicateCollection(id: string): Promise<Collection | undefined> {
+  if (await resolveEncryptedStorageMode()) return encryptedDuplicateCollection(id);
   const source = await db.collections.get(id);
   if (!source) return undefined;
   const t = now();
@@ -79,5 +87,6 @@ export async function duplicateCollection(id: string): Promise<Collection | unde
 }
 
 export async function touchCollection(id: string): Promise<void> {
+  if (await resolveEncryptedStorageMode()) return encryptedTouchCollection(id);
   await db.collections.update(id, { updatedAt: now() });
 }

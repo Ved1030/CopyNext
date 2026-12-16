@@ -6,6 +6,7 @@ import { detectPlatform } from '@/adapters/platform-shared';
 import type { CapturePayload, RuntimeMessage } from '@/types';
 import { isExtensionPageSender, isExtensionSender } from '@/services/runtime-validation';
 import { getPrivacyConsent, hasCurrentPrivacyConsent, PRIVACY_CONSENT_REQUIRED_MESSAGE, PRIVACY_CONSENT_VERSION, setPrivacyConsent } from '@/services/privacy-consent';
+import { clearPendingCapture, getCollection, getPendingCapture, setPendingCapture } from '@/database';
 
 const MENU_SELECTION = 'cliprelay-capture-selection';
 const MENU_IMAGE = 'cliprelay-capture-image';
@@ -22,11 +23,11 @@ async function deliverCapture(capture: CapturePayload) {
   if (!hasCurrentPrivacyConsent(await getPrivacyConsent())) throw new Error(PRIVACY_CONSENT_REQUIRED_MESSAGE);
   const state = await browser.storage.local.get('cliprelay_selected_collection');
   const id = state.cliprelay_selected_collection;
-  if (typeof id === 'string' && await db.collections.get(id)) {
+  if (typeof id === 'string' && await getCollection(id)) {
     await saveCaptureToCollection(id, capture);
     await browser.storage.local.set({ cliprelay_capture_saved: { collectionId: id, at: Date.now() } });
   } else {
-    await browser.storage.local.set({ cliprelay_pending_capture: capture });
+    await setPendingCapture(capture);
   }
 }
 
@@ -94,7 +95,11 @@ export default defineBackground(() => {
   browser.runtime.onMessage.addListener((message: unknown, _sender, sendResponse) => {
     const isConsentRead = !!message && typeof message === 'object' && (message as { type?: unknown }).type === 'GET_PRIVACY_CONSENT';
     if (!isExtensionPageSender(_sender, browser.runtime.id, browser.runtime.getURL('/')) && !(isConsentRead && isExtensionSender(_sender, browser.runtime.id))) { sendResponse({ ok: false, error: 'ClipRelay accepts privileged requests only from its own extension pages.' }); return true; }
-    const request = message as Partial<RuntimeMessage> & { type?: string; payload?: { tabId?: unknown } };
+    const request = message as any;
+    if (import.meta.env.MODE === 'test' && request?.type === 'ENCRYPTED_STORAGE_TEST') {
+      void import('@/services/encrypted-test-harness').then(({ encryptedStorageTestHarness }) => encryptedStorageTestHarness(String(request.payload?.command || ''))).then((result) => sendResponse({ ok: true, result })).catch((error) => sendResponse({ ok: false, error: error instanceof Error ? error.message : 'Encrypted storage test failed.' }));
+      return true;
+    }
     if (!request || !['ENSURE_CONNECTION', 'PING', 'GET_ACTIVE_TAB', 'OPEN_SIDE_PANEL', 'GET_PRIVACY_CONSENT', 'SET_PRIVACY_CONSENT'].includes(request.type || '')) { sendResponse({ ok: false, error: 'Unknown ClipRelay request.' }); return true; }
     if (request.type === 'ENSURE_CONNECTION' && (!request.payload || typeof request.payload.tabId !== 'number' || !Number.isInteger(request.payload.tabId) || request.payload.tabId <= 0)) { sendResponse({ ok: false, error: 'Invalid destination tab.' }); return true; }
     (async () => {

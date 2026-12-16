@@ -2,8 +2,11 @@
 import type { Attachment, AttachmentMetadata, CapturePayload, CollectionItem, ItemWithAttachments } from '@/types';
 import { now, uid, dataBase64ToBlob, sha256Hex } from '@/utils';
 import { touchCollection } from './collection.repository';
+import { resolveEncryptedStorageMode } from './encryption-mode';
+import { encryptedAddItem, encryptedAddItemWithBlobs, encryptedAddItemsBulk, encryptedDeleteAllItemsInCollection, encryptedDeleteItem, encryptedListItems, encryptedMoveItem, encryptedUpdateItemContent } from './encrypted.repository';
 
 export async function listItems(collectionId: string): Promise<ItemWithAttachments[]> {
+  if (await resolveEncryptedStorageMode()) return encryptedListItems(collectionId);
   const items = await db.items.where('collectionId').equals(collectionId).sortBy('position');
   const ids = items.map((i) => i.id);
   const byItem = new Map<string, AttachmentMetadata[]>();
@@ -45,6 +48,7 @@ async function addAttachments(itemId: string, createdAt: number, payload: Captur
 }
 
 export async function addItem(collectionId: string, payload: CapturePayload): Promise<CollectionItem> {
+  if (await resolveEncryptedStorageMode()) return encryptedAddItem(collectionId, payload);
   const t = now();
   const existing = await db.items.where('collectionId').equals(collectionId).count();
   const item: CollectionItem = {
@@ -70,6 +74,7 @@ export async function addItem(collectionId: string, payload: CapturePayload): Pr
 }
 
 export async function addItemsBulk(collectionId: string, payloads: CapturePayload[]): Promise<number> {
+  if (await resolveEncryptedStorageMode()) return encryptedAddItemsBulk(collectionId, payloads);
   if (!payloads.length) return 0;
   const t = now();
   const basePos = await db.items.where('collectionId').equals(collectionId).count();
@@ -103,6 +108,7 @@ export async function addItemWithBlobs(
   payload: Omit<CapturePayload, 'attachments'>,
   attachments: Array<{ filename: string; mimeType: string; blob: Blob; checksum?: string }>,
 ): Promise<CollectionItem> {
+  if (await resolveEncryptedStorageMode()) return encryptedAddItemWithBlobs(collectionId, payload, attachments);
   // WebCrypto/Blob reads can let an IndexedDB transaction auto-close. Finish
   // them before opening the transaction, then persist all records atomically.
   const prepared = await Promise.all(attachments.map(async (attachment) => ({
@@ -140,6 +146,7 @@ export async function addItemWithBlobs(
 }
 
 export async function deleteItem(itemId: string): Promise<void> {
+  if (await resolveEncryptedStorageMode()) return encryptedDeleteItem(itemId);
   const item = await db.items.get(itemId);
   if (!item) return;
   await db.transaction('rw', db.items, db.attachments, db.collections, async () => {
@@ -152,6 +159,7 @@ export async function deleteItem(itemId: string): Promise<void> {
 }
 
 export async function moveItem(itemId: string, direction: -1 | 1): Promise<void> {
+  if (await resolveEncryptedStorageMode()) return encryptedMoveItem(itemId, direction);
   const item = await db.items.get(itemId);
   if (!item) return;
   const siblings = await db.items.where('collectionId').equals(item.collectionId).sortBy('position');
@@ -170,6 +178,7 @@ export async function moveItem(itemId: string, direction: -1 | 1): Promise<void>
 }
 
 export async function updateItemContent(itemId: string, content: string): Promise<void> {
+  if (await resolveEncryptedStorageMode()) return encryptedUpdateItemContent(itemId, content);
   const item = await db.items.get(itemId);
   if (!item) return;
   await db.transaction('rw', db.items, db.collections, async () => {
@@ -179,6 +188,7 @@ export async function updateItemContent(itemId: string, content: string): Promis
 }
 
 export async function deleteAllItemsInCollection(collectionId: string): Promise<number> {
+  if (await resolveEncryptedStorageMode()) return encryptedDeleteAllItemsInCollection(collectionId);
   const items = await db.items.where('collectionId').equals(collectionId).toArray();
   if (!items.length) return 0;
   const itemIds = items.map((i) => i.id);

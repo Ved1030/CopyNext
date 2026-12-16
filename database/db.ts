@@ -1,10 +1,16 @@
 ﻿import Dexie, { type Table } from 'dexie';
 import type { Attachment, Collection, CollectionItem } from '@/types';
+import type { EncryptedAttachmentRecord, EncryptedCollectionRecord, EncryptedItemRecord, EncryptedPendingCaptureRecord, EncryptionMetaRecord } from './encrypted-types';
 
 export class CopyNextDB extends Dexie {
   collections!: Table<Collection, string>;
   items!: Table<CollectionItem, string>;
   attachments!: Table<Attachment, string>;
+  encryptedCollections!: Table<EncryptedCollectionRecord, string>;
+  encryptedItems!: Table<EncryptedItemRecord, string>;
+  encryptedAttachments!: Table<EncryptedAttachmentRecord, string>;
+  encryptionMeta!: Table<EncryptionMetaRecord, string>;
+  encryptedPending!: Table<EncryptedPendingCaptureRecord, string>;
 
   constructor() {
     super('copynext');
@@ -18,6 +24,16 @@ export class CopyNextDB extends Dexie {
       collections: 'id, name, updatedAt, createdAt',
       items: 'id, collectionId, position, updatedAt, createdAt, type, sourceMessageId',
       attachments: 'id, itemId, createdAt, mimeType, checksum',
+    });
+    this.version(3).stores({
+      collections: 'id, name, updatedAt, createdAt',
+      items: 'id, collectionId, position, updatedAt, createdAt, type, sourceMessageId',
+      attachments: 'id, itemId, createdAt, mimeType, checksum',
+      encryptedCollections: 'id, updatedAt, createdAt',
+      encryptedItems: 'id, collectionId, position, updatedAt, createdAt',
+      encryptedAttachments: 'id, itemId, createdAt, size',
+      encryptionMeta: 'id, state, updatedAt',
+      encryptedPending: 'id, updatedAt',
     });
   }
 }

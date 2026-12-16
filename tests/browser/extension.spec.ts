@@ -28,6 +28,11 @@ test('built extension captures, reconnects, and transfers without submitting', a
     });
     const panel = await context.newPage();
     await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    // Keep the synthetic destination as the active tab while the background
+    // applies consent. In a real side panel, the browser's active tab remains
+    // the destination page; a standalone Playwright page would otherwise make
+    // the extension page the active tab and leave the content script blocked.
+    await page.bringToFront();
     expect(await panel.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'SET_PRIVACY_CONSENT', payload: { decision: 'accepted' } }))).toMatchObject({ ok: true, state: { decision: 'accepted', version: 1 } });
     const connect = () => panel.evaluate((id) => (globalThis as any).chrome.runtime.sendMessage({ type: 'ENSURE_CONNECTION', payload: { tabId: id } }), tabId);
     const connection = await connect();

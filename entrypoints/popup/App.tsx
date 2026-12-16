@@ -4,7 +4,7 @@ import { PanelRightOpen, TextSelect, Camera, FilePlus, Settings, ShieldCheck, Fo
 import { Button } from '@/components/ui';
 import { BrandMark, BrandWordmark } from '@/components';
 import { Toaster, useToast } from '@/components/ui/Toast';
-import { createCollection, listCollections } from '@/database';
+import { createCollection, isEncryptedStorageEnabled, listCollections, setPendingCapture } from '@/database';
 import { getPrivacyConsent, hasCurrentPrivacyConsent } from '@/services/privacy-consent';
 
 const RESTRICTED_SCHEMES = ['chrome:', 'chrome-search:', 'chrome-extension:', 'edge:', 'about:', 'moz-extension:', 'brave:', 'vivaldi:'];
@@ -85,7 +85,8 @@ export default function App() {
     try {
       const res = await browser.tabs.sendMessage(tab.id, { type: 'CAPTURE_SELECTION' }) as any;
       if (res?.ok && res.capture) {
-        await browser.storage.local.set({ cliprelay_pending_capture: { ...res.capture, sourceUrl: res.capture.sourceUrl ?? tab.url, sourceTitle: res.capture.sourceTitle ?? tab.title } });
+        const pending = { ...res.capture, sourceUrl: res.capture.sourceUrl ?? tab.url, sourceTitle: res.capture.sourceTitle ?? tab.title };
+        await setPendingCapture(pending);
         await openSidePanel();
       } else { showToast(res?.error || 'No selection found on this page.', 'error'); }
     } catch { showToast('Cannot access this page. Reload it and try again.', 'error'); }

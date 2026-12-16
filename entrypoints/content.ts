@@ -414,6 +414,15 @@ export default defineContentScript({
         sendResponse({ ok: true });
         return true;
       }
+      // PING is a non-data readiness handshake. The background has already
+      // enforced privacy consent before requesting a connection, while a
+      // freshly reinjected content script may still be awaiting its async
+      // consent-state read. Do not turn that harmless startup race into a
+      // connection failure; every data-bearing message remains gated below.
+      if (message?.type === "PING") {
+        sendResponse({ ok: true, protocol: CONNECTION_PROTOCOL });
+        return true;
+      }
       if (!privacyConsentGranted) {
         sendResponse({ ok: false, error: PRIVACY_CONSENT_REQUIRED_MESSAGE });
         return true;
@@ -421,11 +430,6 @@ export default defineContentScript({
       const validation = validateContentMessage(message);
       if (!validation.ok) { sendResponse({ ok: false, error: validation.error }); return true; }
       const adapter = getAdapterForUrl(location.href);
-
-      if (message.type === "PING") {
-        sendResponse({ ok: true, protocol: CONNECTION_PROTOCOL });
-        return true;
-      }
 
       if (message.type === "GET_PLATFORM_INFO") {
         const caps = adapter.getCapabilities();

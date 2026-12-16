@@ -8,7 +8,7 @@ import { AppShell, Header, TransferFooter, CollectionSelector, CollectionCreateD
 import { useToast } from '@/components/ui/Toast';
 import { useAppStore } from '@/stores/app.store';
 import { getSelectedItemIds, useTransferStore } from '@/stores/transfer.store';
-import { createCollection, deleteCollection, duplicateCollection, listCollections, listItems, renameCollection, deleteItem, getStorageUsage, clearAllData, moveItem, deleteAllItemsInCollection } from '@/database';
+import { clearPendingCapture, createCollection, deleteCollection, duplicateCollection, getPendingCapture, isEncryptedStorageEnabled, listCollections, listItems, renameCollection, deleteItem, getStorageUsage, clearAllData, moveItem, deleteAllItemsInCollection } from '@/database';
 import { saveCaptureToCollection, saveFilesToCollection } from '@/services/capture.service';
 import { getActivePlatformInfo, transferCollectionToActiveTab, formatTransferText } from '@/services';
 import type { CapturePayload } from '@/types';
@@ -113,10 +113,12 @@ export default function App() {
     void refreshCollections();
     void refreshPlatform();
     void refreshStorage();
-    browser.storage.local.get(['cliprelay_pending_capture', 'cliprelay_last_error']).then((v) => {
+    const pendingPromise: Promise<{ cliprelay_pending_capture?: unknown; cliprelay_last_error?: unknown }> = getPendingCapture().then((capture) => ({ cliprelay_pending_capture: capture })).then(async (pending) => ({ ...pending, ...(await browser.storage.local.get('cliprelay_last_error')) }));
+    pendingPromise.then((v) => {
       if (v.cliprelay_pending_capture) setPendingCapture(v.cliprelay_pending_capture as CapturePayload);
       if (v.cliprelay_last_error) store.setError(String(v.cliprelay_last_error));
-      if (v.cliprelay_pending_capture || v.cliprelay_last_error) browser.storage.local.remove(['cliprelay_pending_capture', 'cliprelay_last_error']);
+      if (v.cliprelay_pending_capture) void clearPendingCapture();
+      if (v.cliprelay_pending_capture || v.cliprelay_last_error) void browser.storage.local.remove(['cliprelay_pending_capture', 'cliprelay_last_error']);
     }).catch(() => {});
     const onChanged = (changes: Record<string, any>, area: string) => {
       if (area !== 'local') return;
@@ -203,7 +205,7 @@ export default function App() {
     if ((pendingCapture.type === 'image' || pendingCapture.type === 'file') && !(pendingCapture.attachments || []).some((a) => a.dataBase64)) { showToast('Original bytes were unavailable. Use Add files.', 'error'); return; }
     const attachments = (pendingCapture.attachments || []).filter((_, index) => pendingAttachmentSelected[index] !== false && !!_.dataBase64);
     await saveCaptureToCollection(selectedCollection.id, { ...pendingCapture, attachments: attachments.length ? attachments : undefined });
-    await browser.storage.local.remove('cliprelay_pending_capture');
+    await clearPendingCapture();
     setPendingCapture(null); setPendingAttachmentSelected({});
     await refreshCollections(selectedCollection.id);
     showToast(unavailable.length ? `Saved. ${unavailable.length} attachment(s) were unavailable.` : 'Captured content saved.', 'success');

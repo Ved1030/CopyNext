@@ -66,6 +66,9 @@ test('controlled transfer performance benchmark', async ({}, testInfo) => {
     const panel = await context.newPage();
     const panelStarted = performance.now();
     await panel.goto(`chrome-extension://${extensionId}/sidepanel.html`);
+    await destination.bringToFront();
+    expect(await panel.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'SET_PRIVACY_CONSENT', payload: { decision: 'accepted' } }))).toMatchObject({ ok: true });
+    await panel.reload();
     await panel.getByText('Quick capture').waitFor();
     const sidePanelInitMs = performance.now() - panelStarted;
     const send = (message: any) => worker.evaluate(({ tabId: id, message: request }) => (globalThis as any).chrome.tabs.sendMessage(id, request, { frameId: 0 }), { tabId, message });
@@ -81,6 +84,7 @@ test('controlled transfer performance benchmark', async ({}, testInfo) => {
     const heapBefore = await destination.evaluate(() => (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null);
     const transfers: Array<{ size: number; elapsedMs: number; status: string | undefined }> = [];
     for (const size of sizes) {
+      console.log(`Starting synthetic transfer: ${size} bytes`);
       const started = performance.now();
       const result = await send({
         type: 'TRANSFER_TO_PAGE',
@@ -91,6 +95,7 @@ test('controlled transfer performance benchmark', async ({}, testInfo) => {
           attachments: [{ filename: `fixture-${size}.bin`, mimeType: 'application/octet-stream', dataBase64: base64ForSize(size) }],
         },
       });
+      console.log(`Completed synthetic transfer: ${size} bytes`);
       transfers.push({ size, elapsedMs: performance.now() - started, status: result.attachments?.[0]?.status });
       expect(result.attachments?.[0]?.status).toBe('verified');
     }
@@ -126,7 +131,10 @@ test('isolated large-collection loading benchmark', async ({}, testInfo) => {
     });
     try {
       const panel = await context.newPage();
-      await panel.goto(`chrome-extension://${new URL((context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker')).url()).host}/sidepanel.html`);
+      const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+      await panel.goto(`chrome-extension://${new URL(worker.url()).host}/sidepanel.html`);
+      expect(await panel.evaluate(() => (globalThis as any).chrome.runtime.sendMessage({ type: 'SET_PRIVACY_CONSENT', payload: { decision: 'accepted' } }))).toMatchObject({ ok: true });
+      await panel.reload();
       await panel.getByText('Quick capture').waitFor();
       await seedCollection(panel, count);
       const heapBefore = await panel.evaluate(() => (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null);
