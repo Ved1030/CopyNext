@@ -95,6 +95,37 @@ test('normal production build upgrades a populated legacy v2 database without In
     await panel.getByLabel('Note').fill('Normal production note after legacy upgrade');
     await panel.getByRole('button', { name: 'Save note' }).click();
     await expect(panel.getByText('Normal production note after legacy upgrade')).toBeVisible();
+    const droppedBytes = [37, 80, 68, 70, 45, 49, 46, 55, 10];
+    await panel.evaluate((bytes) => {
+      const target = Array.from(document.querySelectorAll('section')).find((section) => section.textContent?.includes('Items'));
+      if (!target) throw new Error('Items area was not found.');
+      const dataTransfer = new DataTransfer();
+      const file = new File([new Uint8Array(bytes)], 'dropped.pdf', { type: 'application/pdf' });
+      dataTransfer.items.add(file);
+      dataTransfer.items.add(file);
+      target.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }));
+      target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+    }, droppedBytes);
+    await expect(panel.getByText('dropped.pdf', { exact: true }).first()).toBeVisible();
+    const droppedRecord = await panel.evaluate(async () => {
+      const result = await new Promise<{ size: number; bytes: number[]; count: number }>((resolve, reject) => {
+        const request = indexedDB.open('copynext');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction(['attachments'], 'readonly');
+          const getAll = transaction.objectStore('attachments').getAll();
+          getAll.onerror = () => reject(getAll.error);
+          getAll.onsuccess = async () => {
+            const matches = (getAll.result as Array<{ filename: string; blob: Blob }>).filter((value) => value.filename === 'dropped.pdf');
+            const bytes = matches[0] ? Array.from(new Uint8Array(await matches[0].blob.arrayBuffer())) : [];
+            resolve({ size: matches[0]?.blob.size ?? 0, bytes, count: matches.length });
+          };
+        };
+      });
+      return result;
+    });
+    expect(droppedRecord).toEqual({ size: droppedBytes.length, bytes: droppedBytes, count: 1 });
     expect(errors).not.toContain(expect.stringContaining('objectStore'));
   } finally {
     await context.close();

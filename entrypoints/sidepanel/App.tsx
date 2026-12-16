@@ -1,7 +1,7 @@
 ﻿import { saveScreenshot } from '@/services/screenshot.service';
 import { saveClipboard, savePastedText } from '@/services/clipboard.service';
 import { getActiveTab, sendMessageToTab } from '@/services/messaging.service';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { browser } from 'wxt/browser';
 import { FolderPlus, X } from 'lucide-react';
 import { AppShell, Header, TransferFooter, CollectionSelector, CollectionCreateDialog, QuickCapture, NoteEditor, ItemList, ItemToolbar, SettingsPanel, Button } from '@/components';
@@ -9,11 +9,14 @@ import { useToast } from '@/components/ui/Toast';
 import { useAppStore } from '@/stores/app.store';
 import { getSelectedItemIds, useTransferStore } from '@/stores/transfer.store';
 import { clearPendingCapture, createCollection, deleteCollection, duplicateCollection, getPendingCapture, isEncryptedStorageEnabled, listCollections, listItems, renameCollection, deleteItem, getStorageUsage, clearAllData, moveItem, deleteAllItemsInCollection } from '@/database';
-import { saveCaptureToCollection, saveFilesToCollection } from '@/services/capture.service';
+import { saveCaptureToCollection, saveDroppedTransferToCollection, saveFilesToCollection } from '@/services/capture.service';
 import { getActivePlatformInfo, transferCollectionToActiveTab, formatTransferText } from '@/services';
 import type { CapturePayload } from '@/types';
-import { formatBytes, hostFromUrl } from '@/utils';
+import { dataBase64ToBlob, formatBytes, hostFromUrl } from '@/utils';
+import type { DroppedUrlCandidate } from '@/services/drop-capture';
+import { hasDroppedFileOrAsset } from '@/services/drop-capture';
 import { getPrivacyConsent, hasCurrentPrivacyConsent, PRIVACY_CONSENT_VERSION } from '@/services/privacy-consent';
+import { getAttachmentRetentionEnabled, setAttachmentRetentionEnabled } from '@/services/composer-attachment-retention';
 import type { PrivacyConsentState } from '@/types';
 
 const THEME_KEY = 'cliprelay_theme';
@@ -52,7 +55,11 @@ export default function App() {
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [privacyConsent, setPrivacyConsentState] = useState<PrivacyConsentState | null | undefined>(undefined);
+  const [attachmentRetentionEnabled, setAttachmentRetentionEnabledState] = useState(false);
   const [privacySummaryOpen, setPrivacySummaryOpen] = useState(false);
+  const [dropActive, setDropActive] = useState(false);
+  const dropDepthRef = useRef(0);
+  const dropBusyRef = useRef(false);
 
   const selectedCollection = useMemo(() => store.collections.find((c) => c.id === store.selectedCollectionId) ?? null, [store.collections, store.selectedCollectionId]);
   const transferIds = getSelectedItemIds(store.items.map((i) => i.id), transfer.selectedItemIds);
@@ -94,6 +101,8 @@ export default function App() {
       setPrivacyConsentState(result.state);
       setPrivacySummaryOpen(false);
       if (decision === 'declined') {
+        await setAttachmentRetentionEnabled(false);
+        setAttachmentRetentionEnabledState(false);
         setSettingsOpen(false);
         setPlatform(null);
       }
@@ -105,8 +114,23 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     void getPrivacyConsent().then((state) => { if (mounted) setPrivacyConsentState(state); });
+    void getAttachmentRetentionEnabled().then((enabled) => { if (mounted) setAttachmentRetentionEnabledState(enabled); });
     return () => { mounted = false; };
   }, []);
+
+  async function handleAttachmentRetentionChange(enabled: boolean) {
+    if (enabled && !hasCurrentPrivacyConsent(privacyConsent ?? null)) {
+      showToast('Privacy consent is required before retaining composer attachments.', 'error');
+      return;
+    }
+    setAttachmentRetentionEnabledState(enabled);
+    try {
+      await setAttachmentRetentionEnabled(enabled);
+    } catch (error) {
+      setAttachmentRetentionEnabledState(!enabled);
+      showToast(error instanceof Error ? error.message : 'Could not update composer retention.', 'error');
+    }
+  }
 
   useEffect(() => {
     if (!hasCurrentPrivacyConsent(privacyConsent ?? null)) return;
@@ -169,6 +193,70 @@ export default function App() {
     const arr = Array.from(files); if (!arr.length) return;
     try { await saveFilesToCollection(selectedCollection.id, arr, platform?.url); } catch (e) { showToast(e instanceof Error ? e.message : 'Could not save files.', 'error'); return; }
     await refreshCollections(selectedCollection.id); showToast(arr.length === 1 ? 'File saved.' : `${arr.length} files saved.`, 'success');
+  }
+  async function handleSavePrompt() {
+    if (!selectedCollection) { showToast('Create or select a collection first.', 'error'); return; }
+    if (platform?.isRestricted) { showToast('Prompt capture is not available on this browser page.', 'error'); return; }
+    const tab = await getActiveTab();
+    if (!tab?.id) { showToast('No active tab.', 'error'); return; }
+    try {
+      const result = await sendMessageToTab(tab.id, { type: 'CAPTURE_PROMPT' }) as { ok?: boolean; capture?: CapturePayload; unavailable?: Array<{ filename?: string; reason: string }>; error?: string };
+      if (!result?.ok || !result.capture) { showToast(result?.error || 'No active composer was found.', 'error'); return; }
+      await saveCaptureToCollection(selectedCollection.id, result.capture);
+      await refreshCollections(selectedCollection.id);
+      const unavailable = result.unavailable?.length || 0;
+      showToast(unavailable ? `Prompt saved. ${unavailable} attachment${unavailable === 1 ? '' : 's'} could not be recovered.` : 'Prompt saved.', unavailable ? 'error' : 'success');
+    } catch (error) { showToast(error instanceof Error ? error.message : 'Prompt capture failed. Reload the page and try again.', 'error'); }
+  }
+  function resetDropState() { dropDepthRef.current = 0; setDropActive(false); }
+  function handleDragEnter(event: DragEvent<HTMLElement>) {
+    if (!hasDroppedFileOrAsset(event.dataTransfer)) return;
+    event.preventDefault();
+    dropDepthRef.current++;
+    setDropActive(true);
+  }
+  function handleDragOver(event: DragEvent<HTMLElement>) {
+    if (!hasDroppedFileOrAsset(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setDropActive(true);
+  }
+  function handleDragLeave(event: DragEvent<HTMLElement>) {
+    if (!hasDroppedFileOrAsset(event.dataTransfer)) return;
+    event.preventDefault();
+    dropDepthRef.current = Math.max(0, dropDepthRef.current - 1);
+    if (!dropDepthRef.current) setDropActive(false);
+  }
+  async function resolveDroppedUrl(candidate: DroppedUrlCandidate) {
+    const activeTab = await getActiveTab();
+    const tabId = activeTab?.id ?? platform?.tabId;
+    if (!tabId) throw new Error('The source page is no longer available. Drop the file again from the page.');
+    const response = await sendMessageToTab(tabId, { type: 'FETCH_ASSET_BYTES', payload: { url: candidate.url } });
+    if (!response?.ok || !response.dataBase64) throw new Error(response?.error || 'Original attachment bytes were not accessible.');
+    const mimeType = response.mimeType || 'application/octet-stream';
+    if (mimeType.toLowerCase().includes('text/html')) throw new Error('The dropped link returned a webpage, not original file bytes.');
+    const blob = dataBase64ToBlob(response.dataBase64, mimeType);
+    const filename = (response.filename || candidate.filename || 'dropped-file').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
+    return { file: new File([blob], filename, { type: mimeType }), sourceUrl: candidate.url };
+  }
+  async function handleDrop(event: DragEvent<HTMLElement>) {
+    event.preventDefault();
+    resetDropState();
+    if (dropBusyRef.current) return;
+    if (!selectedCollection) { showToast('Create or select a collection first.', 'error'); return; }
+    dropBusyRef.current = true;
+    try {
+      const result = await saveDroppedTransferToCollection(selectedCollection.id, event.dataTransfer, resolveDroppedUrl, platform?.url, platform?.platform || 'generic');
+      await refreshCollections(selectedCollection.id);
+      const savedLabel = `${result.saved} file${result.saved === 1 ? '' : 's'} saved.`;
+      const skippedLabel = result.skippedDuplicates ? ` ${result.skippedDuplicates} duplicate${result.skippedDuplicates === 1 ? '' : 's'} skipped.` : '';
+      const failedLabel = result.failed.length || result.inaccessible.length ? ` ${result.failed.length + result.inaccessible.length} item${result.failed.length + result.inaccessible.length === 1 ? '' : 's'} could not be captured.` : '';
+      showToast(`${savedLabel}${skippedLabel}${failedLabel}`, result.failed.length || result.inaccessible.length ? 'error' : 'success');
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : 'Could not capture the dropped file.', 'error');
+    } finally {
+      dropBusyRef.current = false;
+    }
   }
   async function handleCaptureSelection() {
     if (!selectedCollection) { showToast('Create or select a collection first.', 'error'); return; }
@@ -293,13 +381,14 @@ export default function App() {
   }
 
   const captureActions = {
+    onSavePrompt: handleSavePrompt,
     onSaveSelection: handleCaptureSelection,
     onScreenshot: handleScreenshot,
     onAddFiles: handleFiles,
     onPasteContent: handlePasteContent,
     onFileInputClick: () => { if (!selectedCollection) { showToast('Create or select a collection first.', 'error'); return; } fileInputRef.current?.click(); },
-    disabled: { saveSelection: platform?.isRestricted || !selectedCollection, screenshot: platform?.isRestricted || !selectedCollection, addFiles: !selectedCollection, pasteContent: !selectedCollection },
-    titles: { saveSelection: platform?.isRestricted ? 'Not available on browser pages' : !selectedCollection ? 'Create a collection first' : undefined },
+    disabled: { savePrompt: platform?.isRestricted || !selectedCollection, saveSelection: platform?.isRestricted || !selectedCollection, screenshot: platform?.isRestricted || !selectedCollection, addFiles: !selectedCollection, pasteContent: !selectedCollection },
+    titles: { savePrompt: platform?.isRestricted ? 'Not available on browser pages' : !selectedCollection ? 'Create a collection first' : undefined, saveSelection: platform?.isRestricted ? 'Not available on browser pages' : !selectedCollection ? 'Create a collection first' : undefined },
     capturing,
     fileInputRef,
   };
@@ -327,7 +416,7 @@ export default function App() {
             </div>
           )}
 
-          {settingsOpen && <SettingsPanel storage={storage} onClose={() => setSettingsOpen(false)} onClearAll={handleClearAll} onWithdrawConsent={() => { void updatePrivacyConsent('declined'); }} theme={{ dark, system, setTheme }} />}
+          {settingsOpen && <SettingsPanel storage={storage} onClose={() => setSettingsOpen(false)} onClearAll={handleClearAll} onWithdrawConsent={() => { void updatePrivacyConsent('declined'); }} attachmentRetentionEnabled={attachmentRetentionEnabled} onAttachmentRetentionChange={(enabled) => { void handleAttachmentRetentionChange(enabled); }} theme={{ dark, system, setTheme }} />}
 
           {!hasCollections && !store.loadingCollections ? (
             <div className="rounded-[12px] border border-dashed border-[var(--color-border)] bg-[var(--color-surface)] px-5 py-8 text-center">
@@ -353,7 +442,7 @@ export default function App() {
                 <NoteEditor {...noteEditor} />
               </section>
 
-              <section className="min-h-0 space-y-2">
+              <section className={`min-h-0 space-y-2${dropActive ? ' rounded-[12px] ring-2 ring-[var(--color-accent)] ring-offset-2 ring-offset-[var(--color-background)]' : ''}`} onDragEnter={handleDragEnter} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDragEnd={resetDropState} onDrop={(event) => { void handleDrop(event); }}>
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--color-text-secondary)]">Items <span className="ml-1 font-medium normal-case tracking-normal text-[var(--color-text-secondary)]">({store.items.length})</span></div>
                   <ItemToolbar totalItems={store.items.length} selectedCount={transferIds.length} onSelectAll={() => transfer.selectAll(store.items.map((i) => i.id))} onDeselectAll={() => transfer.deselectAll()} onDeleteAll={async () => { if (!selectedCollection) return; const count = store.items.length; if (count === 0) return; if (!confirm(`Delete all ${count} items from "${selectedCollection.name}"? This cannot be undone.`)) return; await deleteAllItemsInCollection(selectedCollection.id); transfer.clearSelection(); await refreshCollections(selectedCollection.id); showToast(`Deleted ${count} item${count === 1 ? '' : 's'}.`, 'success'); }} showActions={store.items.length > 0} />

@@ -7,6 +7,7 @@ export type RuntimeMessage =
   | { type: 'ENSURE_CONNECTION'; payload: { tabId: number } }
   | { type: 'GET_ACTIVE_TAB' }
   | { type: 'CAPTURE_SELECTION'; payload?: { collectionId?: string } }
+  | { type: 'CAPTURE_PROMPT' }
   | { type: 'CAPTURE_PAGE' }
   | { type: 'CAPTURE_IMAGE'; payload: { url: string } }
   | { type: 'CAPTURE_FILE'; payload: { url: string; filename?: string } }
@@ -27,6 +28,7 @@ export type RuntimeResponseMap = {
   ENSURE_CONNECTION: { ok: boolean; error?: string };
   GET_ACTIVE_TAB: { ok: boolean; tab?: { id: number; url?: string; title?: string; windowId?: number } ; error?: string };
   CAPTURE_SELECTION: { ok: boolean; capture?: CapturePayload; error?: string };
+  CAPTURE_PROMPT: { ok: boolean; capture?: CapturePayload; unavailable?: Array<{ filename?: string; reason: string }>; error?: string };
   CAPTURE_PAGE: { ok: boolean; capture?: CapturePayload; error?: string };
   CAPTURE_IMAGE: { ok: boolean; capture?: CapturePayload; error?: string };
   CAPTURE_FILE: { ok: boolean; capture?: CapturePayload; error?: string };

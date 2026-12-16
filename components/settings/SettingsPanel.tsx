@@ -8,10 +8,12 @@ interface SettingsPanelProps {
   onClose: () => void;
   onClearAll: () => void;
   onWithdrawConsent: () => void;
+  attachmentRetentionEnabled: boolean;
+  onAttachmentRetentionChange: (enabled: boolean) => void;
   theme: { dark: boolean; system: 'light' | 'dark' | 'system'; setTheme: (t: 'light' | 'dark' | 'system') => void };
 }
 
-export function SettingsPanel({ storage, onClose, onClearAll, onWithdrawConsent, theme }: SettingsPanelProps) {
+export function SettingsPanel({ storage, onClose, onClearAll, onWithdrawConsent, attachmentRetentionEnabled, onAttachmentRetentionChange, theme }: SettingsPanelProps) {
   const { system, setTheme } = theme;
   return (
     <div className="rounded-[12px] border border-[var(--color-border)] bg-[var(--color-surface)]">
@@ -68,6 +70,21 @@ export function SettingsPanel({ storage, onClose, onClearAll, onWithdrawConsent,
           <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--color-text-secondary)]">Consent</div>
           <p className="text-[12px] leading-5 text-[var(--color-text-secondary)]">Withdraw consent to pause webpage, clipboard, screenshot, file, and destination access. Existing local collections are preserved.</p>
           <Button variant="outline" size="sm" onClick={onWithdrawConsent}><ShieldCheck size={12} />Withdraw privacy consent</Button>
+        </section>
+
+        <section className="space-y-2 border-t border-[var(--color-border)] pt-4">
+          <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--color-text-secondary)]">Composer capture</div>
+          <label className="flex items-start gap-2 text-[12px] text-[var(--color-text)]">
+            <input
+              type="checkbox"
+              aria-label="Temporarily retain composer attachments"
+              checked={attachmentRetentionEnabled}
+              onChange={(event) => onAttachmentRetentionChange(event.target.checked)}
+              className="mt-0.5"
+            />
+            <span>Temporarily retain composer attachments</span>
+          </label>
+          <p className="text-[12px] leading-5 text-[var(--color-text-secondary)]">Files from the active composer are kept in memory briefly so Save prompt can capture uploads before a website clears its file input. Files are never stored until you choose Save prompt.</p>
         </section>
 
         <section className="flex items-center gap-3 border-t border-[var(--color-border)] pt-4">

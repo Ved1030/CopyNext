@@ -28,6 +28,11 @@ function roots(root: Document | ShadowRoot = document): Array<Document | ShadowR
   return result;
 }
 
+/** Accessible document and open-shadow roots used by capture and transfer discovery. */
+export function getAccessibleRoots(root: Document = document): Array<Document | ShadowRoot> {
+  return roots(root);
+}
+
 function textOf(element: Element): string {
   return [element.getAttribute('aria-label'), element.getAttribute('title'), element.getAttribute('data-testid'), element.textContent]
     .filter(Boolean).join(' ').trim().toLowerCase();

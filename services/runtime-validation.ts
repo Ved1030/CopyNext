@@ -41,7 +41,7 @@ export function validateContentMessage(value: unknown): { ok: true } | { ok: fal
   if (!message || typeof message.type !== 'string') return { ok: false, error: 'Invalid ClipRelay message.' };
   const type = message.type;
   const payload = record(message.payload);
-  if (['PING', 'GET_PLATFORM_INFO', 'GET_TRANSFER_DIAGNOSTICS', 'CAPTURE_SELECTION', 'START_MANUAL_DESTINATION_SELECTION', 'CANCEL_MANUAL_DESTINATION_SELECTION'].includes(type)) return { ok: true };
+  if (['PING', 'GET_PLATFORM_INFO', 'GET_TRANSFER_DIAGNOSTICS', 'CAPTURE_SELECTION', 'CAPTURE_PROMPT', 'START_MANUAL_DESTINATION_SELECTION', 'CANCEL_MANUAL_DESTINATION_SELECTION'].includes(type)) return { ok: true };
   if (type === 'CAPTURE_IMAGE' || type === 'CAPTURE_FILE' || type === 'FETCH_ASSET_BYTES') {
     if (!payload || !validAssetUrl(payload.url)) return { ok: false, error: 'Invalid asset URL.' };
     if (type === 'CAPTURE_FILE' && payload.filename !== undefined && !boundedString(payload.filename, MAX_FILENAME_LENGTH)) return { ok: false, error: 'Invalid asset filename.' };
