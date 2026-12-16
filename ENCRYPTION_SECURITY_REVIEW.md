@@ -8,7 +8,7 @@
 
 The isolated Phase 2 foundation is technically sound for its stated scope. No unresolved critical or high-severity cryptographic defect was found. A published AES-256-GCM known-answer vector, typed-array offset handling, zero-byte payloads, strict AAD/envelope validation, cross-extension-page initialization, durable usage reservation, browser restart persistence and full existing E2E regression coverage now pass.
 
-The Phase 2.6 focused checks pass: **18 crypto/storage unit tests** and **2 Chromium foundation tests**. Final validation passed with **20 unit test files / 86 tests** and **7 browser E2E tests**, including the synthetic encrypted-repository integration suite.
+The Phase 2.6 focused checks pass: **18 crypto/storage unit tests** and **2 Chromium foundation tests**. Final validation passed with **20 unit test files / 86 tests** and **9 browser E2E tests**, including the synthetic encrypted-repository integration suite and normal-production v2/partial-v3 IndexedDB regressions.
 
 Phase 2.6 remains conditional because this Chromium/Playwright unpacked-extension environment did not expose a verifiable replacement service-worker version after forced worker termination or `chrome.runtime.reload()`. Extension-update identity was not tested because the repository has no staged signed update package/channel. These are lifecycle verification gaps, not claims of successful update compatibility.
 
@@ -95,7 +95,7 @@ The original `ENSURE_CONNECTION` failure was reproducible at `tests/browser/exte
 
 The smallest correction was to treat `PING` as a non-data readiness handshake in `entrypoints/content.ts`; the background still enforces consent before `ENSURE_CONNECTION`, and all capture/transfer messages remain gated. Existing sender validation and destination checks were not weakened.
 
-The full Playwright suite now passes: **7 passed, 0 failed, 0 skipped, 0 incomplete**. This includes connection recovery, mixed transfer, attachment-only transfer, no-submit behavior, both performance tests, privacy-consent regression and the synthetic encrypted-repository migration/read/tamper/key-loss suite.
+The full Playwright suite now passes: **9 passed, 0 failed, 0 skipped, 0 incomplete**. This includes connection recovery, mixed transfer, attachment-only transfer, no-submit behavior, both performance tests, privacy-consent regression, the synthetic encrypted-repository migration/read/tamper/key-loss suite, and the populated-v2/partial-v3 normal-production IndexedDB regressions.
 
 ## 10. Performance E2E and crypto benchmarks
 

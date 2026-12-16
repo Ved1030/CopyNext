@@ -53,7 +53,7 @@ The actual Chromium feasibility tests are in `tests/browser/crypto-foundation.sp
 
 - `npm run compile`: passed.
 - `npm run test -- --run`: passed — 20 files / 86 tests; focused Phase 2.6 crypto/storage run passed — 18 tests.
-- `npm run test:e2e`: passed — 7 tests, including the synthetic encrypted-repository integration suite.
+- `npm run test:e2e`: passed — 9 tests, including the synthetic encrypted-repository integration suite and populated-v2/partial-v3 normal-production IndexedDB regressions.
 - `npx playwright test tests/browser/crypto-foundation.spec.ts`: passed — 2 tests.
 - `npx playwright test tests/browser/privacy-consent.spec.ts`: passed — 1 test; existing consent behavior remains intact.
 - `npm audit`: passed — 0 vulnerabilities.

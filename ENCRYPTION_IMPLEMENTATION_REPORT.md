@@ -24,6 +24,14 @@ The activation boundary is `database/encryption-mode.ts`. `resolveEncryptedStora
 
 The v2 binary envelope is used for all encrypted fields. Sensitive values are not used as indexes in encrypted stores. Structural indexes are limited to IDs, ownership, ordering, timestamps and attachment size.
 
+## IndexedDB regression correction
+
+The release-candidate regression was caused by schema drift at native Dexie version 3. A prior v3 candidate could open a database with the legacy stores and only a subset of the encryption stores. Dexie does not rerun a version-3 declaration when the native database is already at version 3, so `database/encryption-mode.ts:resolveEncryptedStorageMode()` failed at `db.encryptionMeta.get('activation')` (and its encrypted-store count reads) with `NotFoundError` before the plaintext repository transaction began. This affected `listCollections`, `addItemWithBlobs`, `saveCaptureToCollection`, `saveFilesToCollection`, screenshot capture and pending-capture resolution even though public encryption was disabled.
+
+`database/db.ts` now adds a forward-only Dexie v4 declaration containing every legacy and encrypted store. It is idempotent for complete v3 databases and creates only missing stores for partial v3 databases. It does not clear, reset or delete any stores or records. The new normal-production regression fixture seeds both a populated v2 database and a partial native v3 database, opens the current production extension, verifies the legacy records remain visible, creates a new collection, confirms all eight required stores exist after upgrade, and observes no IndexedDB errors.
+
+The remaining runtime failure had a separate transaction-scope cause: plaintext item transactions called `touchCollection()`, which called `resolveEncryptedStorageMode()` again while the parent transaction was active. Dexie reused the parent transaction, whose scope did not include `encryptionMeta`, and the nested mode check reached `IDBTransaction.objectStore()` with the wrong scope. `database/item.repository.ts` now updates the already-declared `collections` store directly inside each plaintext transaction. This preserves atomic timestamp updates without opening a nested mode-resolution transaction. The normal production v2 regression now also saves a note through `saveCaptureToCollection()` after upgrade.
+
 ## Trusted state and key lifecycle
 
 `database/encrypted.repository.ts:actualStorageState()` derives the initialization state from actual plaintext/encrypted store counts, migration metadata and key-vault readability. It passes that result to `KeyManager`; callers cannot provide an arbitrary storage-state label. Missing keys for encrypted records fail closed, and no replacement key is generated.
@@ -50,14 +58,15 @@ The isolated Chromium test demonstrated an interruption after one collection, pr
 
 ## Tests
 
-Added `tests/browser/encrypted-repository.spec.ts`, executed against a separate `wxt build --mode test` package. It covers plaintext synthetic database seeding, interrupted and resumed migration, durable activation across an in-memory reset, expired leases, concurrent migration attempts, migration-operation blocking, injected transaction/quota failures, count and structural-record verification, encrypted collection/item/attachment writes and reads, exact attachment bytes, encrypted pending captures and legacy pending-capture conversion, ciphertext tamper rejection, and missing-key fail-closed behavior.
+Added `tests/browser/encrypted-repository.spec.ts`, executed against a separate `wxt build --mode test` package. It covers plaintext synthetic database seeding, interrupted and resumed migration, durable activation across an in-memory reset, expired leases, concurrent migration attempts, migration-operation blocking, injected transaction/quota failures, count and structural-record verification, encrypted collection/item/attachment writes and reads, exact attachment bytes, encrypted pending captures and legacy pending-capture conversion, ciphertext tamper rejection, and missing-key fail-closed behavior. `tests/browser/legacy-db-regression.spec.ts` exercises the normal production build against populated v2 and partial native v3 databases.
 
 Current validation:
 
 - `npm run compile`: passed.
 - `npm run test -- --run`: **20 files / 86 tests passed**.
 - Isolated encrypted repository Chromium test: **1 passed**.
-- Full Chromium E2E regression: **7 passed** (the existing 6 plus the encrypted repository test).
+- Legacy normal-production IndexedDB regression: **2 passed** (populated v2 and partial native v3 fixtures).
+- Full Chromium E2E regression: **9 passed** (the existing 7 plus two legacy-database regression cases), including the rebuilt production artifact after the transaction-scope correction.
 - `npm run build`: passed.
 - `npm audit`: 0 vulnerabilities.
 - `npm audit --omit=dev`: 0 vulnerabilities.

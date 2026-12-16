@@ -35,6 +35,20 @@ export class CopyNextDB extends Dexie {
       encryptionMeta: 'id, state, updatedAt',
       encryptedPending: 'id, updatedAt',
     });
+    // v4: repair databases created by an earlier v3 candidate that may have
+    // opened with only a subset of the encryption stores. Re-declaring every
+    // store is idempotent for complete v3 databases and creates only missing
+    // stores for partial v3 databases; no user records are cleared.
+    this.version(4).stores({
+      collections: 'id, name, updatedAt, createdAt',
+      items: 'id, collectionId, position, updatedAt, createdAt, type, sourceMessageId',
+      attachments: 'id, itemId, createdAt, mimeType, checksum',
+      encryptedCollections: 'id, updatedAt, createdAt',
+      encryptedItems: 'id, collectionId, position, updatedAt, createdAt',
+      encryptedAttachments: 'id, itemId, createdAt, size',
+      encryptionMeta: 'id, state, updatedAt',
+      encryptedPending: 'id, updatedAt',
+    });
   }
 }
 

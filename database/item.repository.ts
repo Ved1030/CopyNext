@@ -1,7 +1,6 @@
 ﻿import { db } from './db';
 import type { Attachment, AttachmentMetadata, CapturePayload, CollectionItem, ItemWithAttachments } from '@/types';
 import { now, uid, dataBase64ToBlob, sha256Hex } from '@/utils';
-import { touchCollection } from './collection.repository';
 import { resolveEncryptedStorageMode } from './encryption-mode';
 import { encryptedAddItem, encryptedAddItemWithBlobs, encryptedAddItemsBulk, encryptedDeleteAllItemsInCollection, encryptedDeleteItem, encryptedListItems, encryptedMoveItem, encryptedUpdateItemContent } from './encrypted.repository';
 
@@ -68,7 +67,7 @@ export async function addItem(collectionId: string, payload: CapturePayload): Pr
   await db.transaction('rw', db.items, db.attachments, db.collections, async () => {
     await db.items.add(item);
     await addAttachments(item.id, t, payload);
-    await touchCollection(collectionId);
+    await db.collections.update(collectionId, { updatedAt: now() });
   });
   return item;
 }
@@ -98,7 +97,7 @@ export async function addItemsBulk(collectionId: string, payloads: CapturePayloa
       await db.items.add(item);
       await addAttachments(item.id, t, payload);
     }
-    await touchCollection(collectionId);
+    await db.collections.update(collectionId, { updatedAt: now() });
   });
   return payloads.length;
 }
@@ -140,7 +139,7 @@ export async function addItemWithBlobs(
       seen.add(key);
       await db.attachments.add({ id: uid('att'), itemId: item.id, filename: a.filename, mimeType: a.mimeType, size: a.blob.size, blob: a.blob, createdAt: t, checksum });
     }
-    await touchCollection(collectionId);
+    await db.collections.update(collectionId, { updatedAt: now() });
   });
   return item;
 }
@@ -154,7 +153,7 @@ export async function deleteItem(itemId: string): Promise<void> {
     await db.items.delete(itemId);
     const remaining = await db.items.where('collectionId').equals(item.collectionId).sortBy('position');
     await Promise.all(remaining.map((it, idx) => db.items.update(it.id, { position: idx })));
-    await touchCollection(item.collectionId);
+    await db.collections.update(item.collectionId, { updatedAt: now() });
   });
 }
 
@@ -173,7 +172,7 @@ export async function moveItem(itemId: string, direction: -1 | 1): Promise<void>
   await db.transaction('rw', db.items, db.collections, async () => {
     await db.items.update(item.id, { position: otherPos, updatedAt: now() });
     await db.items.update(other.id, { position: itemPos, updatedAt: now() });
-    await touchCollection(item.collectionId);
+    await db.collections.update(item.collectionId, { updatedAt: now() });
   });
 }
 
@@ -183,7 +182,7 @@ export async function updateItemContent(itemId: string, content: string): Promis
   if (!item) return;
   await db.transaction('rw', db.items, db.collections, async () => {
     await db.items.update(itemId, { content, updatedAt: now() });
-    await touchCollection(item.collectionId);
+    await db.collections.update(item.collectionId, { updatedAt: now() });
   });
 }
 
@@ -195,7 +194,7 @@ export async function deleteAllItemsInCollection(collectionId: string): Promise<
   await db.transaction('rw', db.items, db.attachments, db.collections, async () => {
     await db.attachments.where('itemId').anyOf(itemIds).delete();
     await db.items.where('collectionId').equals(collectionId).delete();
-    await touchCollection(collectionId);
+    await db.collections.update(collectionId, { updatedAt: now() });
   });
   return items.length;
 }
