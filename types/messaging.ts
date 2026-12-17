@@ -41,7 +41,7 @@ export type RuntimeResponseMap = {
   OPEN_SIDE_PANEL: { ok: boolean; error?: string };
   START_MANUAL_DESTINATION_SELECTION: { ok: boolean; error?: string };
   CANCEL_MANUAL_DESTINATION_SELECTION: { ok: boolean };
-  GET_PRIVACY_CONSENT: { ok: boolean; state: PrivacyConsentState | null; currentVersion: number; error?: string };
+  GET_PRIVACY_CONSENT: { ok: boolean; state: PrivacyConsentState | null; currentVersion: number; attachmentRetentionEnabled?: boolean; error?: string };
   SET_PRIVACY_CONSENT: { ok: boolean; state?: PrivacyConsentState; error?: string };
 };
 

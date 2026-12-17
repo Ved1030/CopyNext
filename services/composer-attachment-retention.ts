@@ -24,6 +24,7 @@ export async function setAttachmentRetentionEnabled(enabled: boolean): Promise<v
 export type ComposerAttachmentRetention = {
   start: () => Promise<void>;
   stop: () => void;
+  setEnabled: (enabled: boolean) => void;
   setConsentGranted: (granted: boolean) => void;
   getFiles: (editor: HTMLElement, markers?: string[]) => File[];
   recordCapture: (result: { uniqueVisibleAttachmentCards: number; matchedAttachments: number; recoveredAttachments: number; failures: string[] }) => void;
@@ -58,6 +59,21 @@ function descriptorFilename(value: string): string | null {
   return match?.[0]?.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().toLowerCase() || null;
 }
 
+// Card labels often include control text such as “Remove report.pdf”. Match
+// against the original name instead of interpreting the entire label as a name.
+function identifiesFile(marker: string, file: File): boolean {
+  const label = marker.toLowerCase();
+  const name = file.name.toLowerCase();
+  let index = label.indexOf(name);
+  while (index >= 0) {
+    const before = index === 0 || /[\s([:"']/.test(label[index - 1]!);
+    const after = index + name.length === label.length || /[\s)\]:,"']/.test(label[index + name.length]!);
+    if (before && after) return true;
+    index = label.indexOf(name, index + 1);
+  }
+  return false;
+}
+
 function editorScope(editor: HTMLElement): HTMLElement {
   return editor.closest('form, [data-testid*="composer" i], [data-testid*="prompt" i], [aria-label*="composer" i], [aria-label*="prompt" i]') as HTMLElement
     || editor.parentElement
@@ -70,6 +86,7 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
   const observers = new Map<HTMLElement, MutationObserver>();
   const syncTimers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
   const installedRoots = new Set<Document | ShadowRoot>();
+  const watchedInputs = new Set<HTMLInputElement>();
   const processedEvents = new WeakSet<Event>();
   const evictionCounts: Record<EvictionReason, number> = {
     expired: 0,
@@ -82,12 +99,15 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
     duplicate: 0,
   };
   let enabled = false;
+  let configurationReady = false;
   let consentGranted = false;
   let started = false;
   let contextId = '';
   let frameScope = 'top';
   let observedFileCount = 0;
   let fileInputEventCount = 0;
+  let detachedInputEventCount = 0;
+  let associationRejectedCount = 0;
   let pasteEventCount = 0;
   let dropEventCount = 0;
   let originalFileObjectCount = 0;
@@ -173,48 +193,28 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
     currentEditor = editor;
     const files = directFiles(editor);
     const markers = providedMarkers ?? options.getAttachmentMarkers(editor);
-    const filenames = new Set(markers.map(descriptorFilename).filter((value): value is string => !!value));
     for (const [key, entry] of retained) {
       if (entry.composerKey !== composerKey) continue;
       entry.editor = editor;
-      if (files.length) {
-        if (!files.some((file) => fileSignature(file) === entry.signature)) {
-          removeEntry(key, 'removed');
-          continue;
-        }
-        const matchingMarkers = markers.filter((marker) => descriptorFilename(marker) === entry.file.name.toLowerCase());
-        if (matchingMarkers.length === 1) {
-          const markerSignature = normalizeMarker(matchingMarkers[0]!);
-          if (entry.markerSignature && entry.markerSignature !== markerSignature) {
-            removeEntry(key, 'composer-replaced');
-          } else {
-            entry.markerSignature = markerSignature;
-          }
-        }
-      } else if (!filenames.size) {
+      const matchingMarkers = markers.filter((marker) => identifiesFile(marker, entry.file));
+      const inInput = files.some((file) => fileSignature(file) === entry.signature);
+      // A reused input may contain only the most recent selection. Its
+      // FileList cannot establish that earlier composer cards were removed.
+      if (matchingMarkers.length === 1) {
+        entry.markerSignature = normalizeMarker(matchingMarkers[0]!);
+      } else if (matchingMarkers.length > 1) {
+        if (finalCapture) removeEntry(key, 'composer-replaced');
+      } else if (!inInput && finalCapture) {
+        removeEntry(key, 'removed');
+      } else if (!files.length && !markers.length) {
         // ChatGPT briefly removes all attachment DOM while hydrating the card.
         // Mutation-driven cleanup must not discard the File reference during
         // that gap. A Save prompt call is a final snapshot and passes
         // finalCapture=true, so removed attachments are still excluded then.
-        if (!finalCapture) continue;
-        removeEntry(key, 'removed');
-      } else if (!filenames.has(entry.file.name.toLowerCase())) {
-        removeEntry(key, 'removed');
-      } else {
-        const matchingMarkers = markers.filter((marker) => descriptorFilename(marker) === entry.file.name.toLowerCase());
-        if (matchingMarkers.length !== 1) {
-          removeEntry(key, 'composer-replaced');
-          continue;
-        }
-        const markerSignature = normalizeMarker(matchingMarkers[0]!);
-        if (entry.markerSignature && entry.markerSignature !== markerSignature) {
-          removeEntry(key, 'composer-replaced');
-        } else {
-          entry.markerSignature = markerSignature;
-        }
+        continue;
       }
     }
-    if (!files.length && !filenames.size && finalCapture) trackedEditors.delete(editor);
+    if (!files.length && !markers.length && finalCapture) trackedEditors.delete(editor);
   };
 
   const queueSync = (editor: HTMLElement) => {
@@ -278,37 +278,20 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
     if (!files.length) return;
     if (enabled) {
       if (consentGranted) retainFiles(editor, files);
-      else void getPrivacyConsentForRetention().then((allowed) => { if (allowed) retainFiles(editor, files); });
+      // Consent must already be confirmed by the trusted handshake.
       return;
     }
-    // The setting may have been enabled moments ago in the side panel while
-    // this content script is still resolving its initial storage read. Keep
-    // the event-local File references while checking the explicit opt-in.
-    void Promise.all([getAttachmentRetentionEnabled(), getPrivacyConsentForRetention()]).then(([allowed, consent]) => {
-      if (allowed && consent) {
-        enabled = true;
-        consentGranted = true;
-        retainFiles(editor, files);
-      }
-    });
   };
 
-  async function getPrivacyConsentForRetention(): Promise<boolean> {
-    try {
-      const values = await browser.storage.local.get('cliprelay_privacy_consent');
-      const state = values.cliprelay_privacy_consent as { version?: unknown; decision?: unknown } | undefined;
-      return state?.version === 1 && state.decision === 'accepted';
-    } catch {
-      return false;
-    }
-  }
-
   const onFileInput = (event: Event) => {
+    if (!enabled || !consentGranted) return;
     if (processedEvents.has(event)) return;
-    processedEvents.add(event);
-    const input = event.target instanceof HTMLInputElement && inputTypeIsFile(event.target) ? event.target : null;
+    const input = event.composedPath().find((node): node is HTMLInputElement =>
+      node instanceof HTMLInputElement && inputTypeIsFile(node)) || null;
     if (!input) return;
+    processedEvents.add(event);
     fileInputEventCount += 1;
+    if (!input.isConnected) detachedInputEventCount += 1;
     const files = Array.from(input.files || []);
     observedFileCount += files.length;
     originalFileObjectCount += files.length;
@@ -320,11 +303,15 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
     // In that case the current DOM snapshot cannot prove association, but the
     // event itself still contains the original File objects. The composer
     // resolver and the active-editor fallback provide the association.
-    if (associated.length && !associated.includes(input) && input.isConnected) return;
+    if (associated.length && !associated.includes(input) && input.isConnected) {
+      associationRejectedCount += 1;
+      return;
+    }
     retainIfEnabled(editor, files);
   };
 
   const onPaste = (event: Event) => {
+    if (!enabled || !consentGranted) return;
     if (processedEvents.has(event)) return;
     const files = Array.from((event as ClipboardEvent).clipboardData?.files || []);
     if (!files.length) return;
@@ -337,6 +324,7 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
   };
 
   const onDrop = (event: Event) => {
+    if (!enabled || !consentGranted) return;
     if (processedEvents.has(event)) return;
     const files = Array.from((event as DragEvent).dataTransfer?.files || []);
     if (!files.length) return;
@@ -361,6 +349,9 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
 
   const onClick = (event: MouseEvent) => {
     const target = event.target instanceof Element ? event.target : null;
+    const label = target?.closest('label');
+    if (label?.control instanceof HTMLInputElement && inputTypeIsFile(label.control)) watchInput(label.control);
+    if (target instanceof HTMLInputElement && inputTypeIsFile(target)) watchInput(target);
     const button = target?.closest<HTMLElement>('button, [role="button"]');
     if (!button || !/send|submit|ask|go/i.test(`${button.getAttribute('aria-label') || ''} ${button.getAttribute('title') || ''} ${button.textContent || ''}`)) return;
     const editor = resolveForEvent(button);
@@ -395,6 +386,15 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
     root.addEventListener('focusin', onFocusIn, true);
   };
 
+  // A site may remove an input after opening the native picker. A listener
+  // on the input still receives its change event after detachment.
+  function watchInput(input: HTMLInputElement) {
+    if (watchedInputs.has(input)) return;
+    watchedInputs.add(input);
+    input.addEventListener('input', onFileInput, true);
+    input.addEventListener('change', onFileInput, true);
+  }
+
   const syncListenerRoots = () => {
     const nextRoots = new Set(getAccessibleRoots(options.doc));
     for (const root of installedRoots) {
@@ -406,7 +406,10 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
       root.removeEventListener('focusin', onFocusIn, true);
       installedRoots.delete(root);
     }
-    for (const root of nextRoots) installRoot(root);
+    for (const root of nextRoots) {
+      installRoot(root);
+      for (const input of root.querySelectorAll<HTMLInputElement>('input[type="file"]')) watchInput(input);
+    }
   };
 
   const install = () => {
@@ -436,6 +439,11 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
       root.removeEventListener('focusin', onFocusIn, true);
     }
     installedRoots.clear();
+    for (const input of watchedInputs) {
+      input.removeEventListener('input', onFileInput, true);
+      input.removeEventListener('change', onFileInput, true);
+    }
+    watchedInputs.clear();
     options.doc.removeEventListener('submit', onSubmit, true);
     options.doc.removeEventListener('keydown', onKeyDown, true);
     options.doc.removeEventListener('click', onClick, true);
@@ -451,13 +459,23 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
       makeContextId();
       try { frameScope = window.top === window ? 'top' : 'frame'; } catch { frameScope = 'frame'; }
       install();
-      enabled = await getAttachmentRetentionEnabled();
+      // Content scripts run in an untrusted context when local storage is
+      // restricted to TRUSTED_CONTEXTS. The extension page supplies the
+      // explicit opt-in through setEnabled after this listener is installed.
     },
     stop() {
       uninstall();
       clearAll();
       enabled = false;
       consentGranted = false;
+    },
+    setEnabled(value) {
+      configurationReady = true;
+      enabled = value;
+      if (!value) {
+        noteEviction('consent-withdrawn', retained.size);
+        clearAll();
+      }
     },
     setConsentGranted(granted) {
       consentGranted = granted;
@@ -477,10 +495,15 @@ export function createComposerAttachmentRetention(options: RetentionOptions): Co
     getDiagnostics(editor) {
       const markers = editor ? options.getAttachmentMarkers(editor) : [];
       return {
+        instanceId: contextId,
+        frameScope,
         enabled,
+        configurationReady,
         consentGranted,
         listenersInitialized: started,
         fileInputEventCount,
+        detachedInputEventCount,
+        associationRejectedCount,
         pasteEventCount,
         dropEventCount,
         observedFileCount,

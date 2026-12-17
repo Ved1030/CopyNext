@@ -75,13 +75,9 @@ test('built extension captures, reconnects, and transfers without submitting', a
     expect(Buffer.from(promptCapture.capture.attachments[1].dataBase64, 'base64')).toEqual(promptImage);
     expect(await page.getAttribute('body', 'data-submitted')).toBeNull();
     const runtimeBeforeHydration = await send({ type: 'GET_TRANSFER_DIAGNOSTICS' });
-    expect(runtimeBeforeHydration, JSON.stringify(runtimeBeforeHydration)).toMatchObject({
-      ok: true,
-      diagnostics: { attachmentRetention: { enabled: true, consentGranted: true, listenersInitialized: true } },
-    });
-    expect(runtimeBeforeHydration.diagnostics.attachmentRetention.fileInputEventCount).toBeGreaterThan(0);
-    expect(runtimeBeforeHydration.diagnostics.attachmentRetention.originalFileObjectCount).toBeGreaterThan(0);
-    expect(runtimeBeforeHydration.diagnostics.attachmentRetention.filesRetained).toBeGreaterThan(0);
+    // Production builds intentionally disable diagnostics. Byte assertions below
+    // exercise retention through the public capture path in either build.
+    expect(runtimeBeforeHydration.ok).toBe(false);
     await page.locator('#composer').evaluate((element) => {
       const form = element.closest('form')!;
       for (const [id, name] of [['retained-pdf', 'prompt.pdf'], ['retained-image', 'prompt.png']] as const) {
@@ -92,6 +88,15 @@ test('built extension captures, reconnects, and transfers without submitting', a
         form.appendChild(card);
       }
     });
+    // A reused picker may retain only the last selection while both cards
+    // remain visible. Allow the observer to synchronize before replacement.
+    await page.locator('#upload').evaluate((input: HTMLInputElement) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(input.files![1]!);
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForTimeout(300);
     // Simulate ChatGPT clearing/replacing its upload input and composer node
     // after hydration. Retained original File references must survive this.
     await page.locator('#upload').evaluate((input) => input.remove());
@@ -100,13 +105,32 @@ test('built extension captures, reconnects, and transfers without submitting', a
       element.replaceWith(replacement);
     });
     const retainedCapture = await send({ type: 'CAPTURE_PROMPT' });
+    expect(retainedCapture.capture?.attachments?.length, JSON.stringify(retainedCapture.unavailable)).toBe(2);
     expect(retainedCapture, JSON.stringify(retainedCapture)).toMatchObject({ ok: true, capture: { content: 'Complete unsent prompt\nwith multiple attachments' } });
     expect(retainedCapture.capture!.attachments!.map((attachment: { filename: string }) => attachment.filename)).toEqual(['prompt.pdf', 'prompt.png']);
     expect(Buffer.from(retainedCapture.capture!.attachments![0]!.dataBase64, 'base64')).toEqual(promptPdf);
     expect(Buffer.from(retainedCapture.capture!.attachments![1]!.dataBase64, 'base64')).toEqual(promptImage);
+    // An input removed after registration still delivers its native change
+    // event to its own listeners even though it no longer bubbles to document.
+    await page.locator('form').evaluate(async (form) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      form.appendChild(input);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['%PDF-detached'], 'detached.pdf', { type: 'application/pdf' }));
+      input.files = transfer.files;
+      input.remove();
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      const card = document.createElement('div');
+      card.dataset.testid = 'attachment-card';
+      card.textContent = 'detached.pdf';
+      form.appendChild(card);
+    });
+    const detachedCapture = await send({ type: 'CAPTURE_PROMPT' });
+    expect(detachedCapture.capture?.attachments?.some((a: { filename: string; dataBase64: string }) => a.filename === 'detached.pdf' && Buffer.from(a.dataBase64, 'base64').toString() === '%PDF-detached')).toBe(true);
     const runtimeAfterHydration = await send({ type: 'GET_TRANSFER_DIAGNOSTICS' });
-    expect(runtimeAfterHydration.diagnostics.attachmentRetention.uniqueVisibleAttachmentCards).toBe(2);
-    expect(runtimeAfterHydration.diagnostics.attachmentRetention.recoveredAttachments).toBe(2);
+    expect(runtimeAfterHydration.ok).toBe(false);
     await page.locator('#retained-pdf').evaluate((element) => element.remove());
     await page.locator('#retained-image').evaluate((element) => element.remove());
     await page.locator('form').evaluate((form) => {

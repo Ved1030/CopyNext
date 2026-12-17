@@ -26,6 +26,7 @@ export function bounded<T>(task: Promise<T>, ms: number): Promise<T> {
 
 // Background only. Serialize recovery so simultaneous panel requests inject once.
 export function ensureContentConnection(tabId: number): Promise<void> {
+  if (!Number.isInteger(tabId) || tabId <= 0) return Promise.reject(new Error('No valid destination tab was selected.'));
   const pending = connecting.get(tabId);
   if (pending) return pending;
   const task = (async () => {
@@ -37,7 +38,8 @@ export function ensureContentConnection(tabId: number): Promise<void> {
       // A timeout may indicate a frozen content script; allow one recovery attempt.
       if (!/receiving end does not exist|could not establish connection|message port closed|timed?\s?out/i.test(String(error))) throw error;
     }
-    const tab = await browser.tabs.get(tabId);
+    const tab = await browser.tabs.get(tabId).catch(() => undefined);
+    if (!tab?.id) throw new Error('The destination tab was closed or is unavailable.');
     if (!tab.url || !/^(https?:|file:)/.test(tab.url)) throw new Error('This browser page does not allow ClipRelay access.');
     const files = browser.runtime.getManifest().content_scripts?.flatMap((entry) => entry.js ?? []) ?? [];
     if (!files.length) throw new Error('ClipRelay content script is missing from the installed build.');

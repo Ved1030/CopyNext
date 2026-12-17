@@ -137,7 +137,7 @@ function collectPromptAssetCandidates(editor: HTMLElement): PromptAssetDiscovery
       if (!isComposerAssociated(editor, element)) continue;
       const card = attachmentCardRoot(element);
       const descriptor = attachmentDescriptor(card);
-      const controlOnly = card === element && /remove|delete|download|add file|attach|upload/i.test(descriptor);
+      const controlOnly = card === element && element.matches('button, [role="button"], input') && /remove|delete|download|add file|attach|upload/i.test(descriptor);
       if (controlOnly) continue;
       if (!isAttachmentCard(card, descriptor)) continue;
       if (!cardRoots.has(card)) {
@@ -199,13 +199,12 @@ async function captureComposerPrompt(adapterId: ReturnType<typeof getAdapterForU
   };
 
   const inputs = resolveFileInputsForComposer(editor, [], document);
-  for (const input of inputs) {
-    for (const file of Array.from(input.files || [])) {
+  const directFiles = inputs.flatMap((input) => Array.from(input.files || []));
+  const retainedFiles = activeAttachmentRetention?.getFiles(editor, discovered.markers) || [];
+  for (const file of directFiles) {
       try { await addFile(file); } catch (error) { unavailable.push({ filename: file.name, reason: error instanceof Error ? error.message : "The composer file could not be read." }); }
-    }
   }
 
-  const retainedFiles = activeAttachmentRetention?.getFiles(editor, discovered.markers) || [];
   for (const file of retainedFiles) {
     try { await addFile(file); } catch (error) { unavailable.push({ filename: file.name, reason: error instanceof Error ? error.message : "The retained composer file could not be read." }); }
   }
@@ -223,8 +222,9 @@ async function captureComposerPrompt(adapterId: ReturnType<typeof getAdapterForU
       unavailable.push({ filename: candidate.filename, reason: error instanceof Error ? error.message : "Original attachment bytes were unavailable." });
     }
   }
-  if (!inputs.some((input) => input.files?.length) && !discovered.candidates.length && discovered.cards.length && !attachments.length) {
-    for (const card of discovered.cards) unavailable.push({ filename: card.filename || "attachment", reason: "The composer exposes an attachment card but not its original file bytes." });
+  for (const card of discovered.cards) {
+    if (attachments.some((attachment) => card.descriptor.toLowerCase().includes(attachment.filename.toLowerCase()))) continue;
+    unavailable.push({ filename: card.filename || "attachment", reason: "The composer exposes an attachment card but not its original file bytes." });
   }
   activeAttachmentRetention?.recordCapture({
     uniqueVisibleAttachmentCards: discovered.cards.length,
@@ -232,7 +232,7 @@ async function captureComposerPrompt(adapterId: ReturnType<typeof getAdapterForU
     recoveredAttachments: attachments.length,
     // Diagnostics deliberately keep only failure reasons. Filenames and
     // prompt text must never be emitted through the development endpoint.
-    failures: unavailable.map((item) => item.reason),
+    failures: unavailable.map((item) => item.reason.includes('limit') ? 'size-or-count-limit' : 'original-bytes-unavailable'),
   });
   if (!content.trim() && !attachments.length) {
     return { unavailable, error: unavailable.length ? "The composer text is empty and attached file bytes were unavailable." : "The composer is empty." };
@@ -632,8 +632,26 @@ export default defineContentScript({
     >[0] = (message: any, _sender, sendResponse) => {
       if (!isExtensionSender(_sender, browser.runtime.id)) return;
       if (message?.type === "PRIVACY_CONSENT_UPDATED") {
-        if (message.accepted) activatePageFeatures();
-        else deactivatePageFeatures();
+        if (!message.accepted) {
+          deactivatePageFeatures();
+          sendResponse({ ok: true });
+          return true;
+        }
+        void browser.runtime.sendMessage({ type: "GET_PRIVACY_CONSENT" }).then((state: any) => {
+          if (hasCurrentPrivacyConsent(state?.state ?? null)) {
+            ensureAttachmentRetention().setEnabled(state?.attachmentRetentionEnabled === true);
+            activatePageFeatures();
+          }
+          sendResponse({ ok: true });
+        }).catch(() => sendResponse({ ok: false }));
+        return true;
+      }
+      if (message?.type === "ATTACHMENT_RETENTION_UPDATED") {
+        if (typeof message.enabled !== "boolean") {
+          sendResponse({ ok: false, error: "Invalid attachment retention setting." });
+          return true;
+        }
+        ensureAttachmentRetention().setEnabled(message.enabled);
         sendResponse({ ok: true });
         return true;
       }
@@ -688,9 +706,9 @@ export default defineContentScript({
       }
 
       if (message.type === "GET_TRANSFER_DIAGNOSTICS") {
-        if (!import.meta.env.DEV) { sendResponse({ ok: false, error: "Diagnostics are disabled in production builds." }); return true; }
+        if (!import.meta.env.DEV && import.meta.env.MODE !== 'diagnostic') { sendResponse({ ok: false, error: "Diagnostics are disabled in production builds." }); return true; }
         const editor = resolveComposerForPlatform(adapter.id, document, lastValidEditor);
-        sendResponse({ ok: true, diagnostics: { ...getTransferDiagnostics(adapter.id), attachmentRetention: activeAttachmentRetention?.getDiagnostics(editor) || { enabled: false, listenersInitialized: false } } });
+        sendResponse({ ok: true, diagnostics: { buildMode: import.meta.env.MODE, extensionId: browser.runtime.id, receiverReady: true, ...getTransferDiagnostics(adapter.id), attachmentRetention: activeAttachmentRetention?.getDiagnostics(editor) || { enabled: false, listenersInitialized: false } } });
         return true;
       }
 
@@ -1016,6 +1034,7 @@ export default defineContentScript({
     // Ask the service worker for consent metadata only; no page content crosses
     // this handshake.
     void browser.runtime.sendMessage({ type: "GET_PRIVACY_CONSENT" }).then((response: any) => {
+      ensureAttachmentRetention().setEnabled(response?.attachmentRetentionEnabled === true);
       if (hasCurrentPrivacyConsent(response?.state ?? null)) activatePageFeatures();
     }).catch(() => {});
   },

@@ -14,6 +14,7 @@ test('isolated encrypted repositories migrate, resume and preserve exact bytes',
   const extension = path.resolve('.output/chrome-mv3-test');
   const profile = testInfo.outputPath('encrypted-repository-profile');
   const context = await chromium.launchPersistentContext(profile, {
+    channel: 'chromium',
     headless: true,
     executablePath: process.env.COPYNEXT_TEST_CHROMIUM,
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],

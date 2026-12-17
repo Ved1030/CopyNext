@@ -126,6 +126,10 @@ export default function App() {
     setAttachmentRetentionEnabledState(enabled);
     try {
       await setAttachmentRetentionEnabled(enabled);
+      const activeTab = await getActiveTab();
+      if (activeTab?.id) {
+        await browser.tabs.sendMessage(activeTab.id, { type: 'ATTACHMENT_RETENTION_UPDATED', enabled }).catch(() => {});
+      }
     } catch (error) {
       setAttachmentRetentionEnabledState(!enabled);
       showToast(error instanceof Error ? error.message : 'Could not update composer retention.', 'error');

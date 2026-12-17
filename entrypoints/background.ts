@@ -45,6 +45,20 @@ async function restrictLocalStorage() {
 
 export default defineBackground(() => {
   void restrictLocalStorage().catch(() => { /* older browsers may not expose storage access levels */ });
+  browser.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local') return;
+    const retention = changes.cliprelay_attachment_retention_enabled;
+    const consent = changes.cliprelay_privacy_consent;
+    const consentState = consent?.newValue as { decision?: string; version?: number } | undefined;
+    if (!retention && !consent) return;
+    void browser.tabs.query({}).then((tabs) => {
+      for (const tab of tabs) {
+        if (tab.id === undefined || !/^https?:|^file:/i.test(tab.url || '')) continue;
+        if (retention) void browser.tabs.sendMessage(tab.id, { type: 'ATTACHMENT_RETENTION_UPDATED', enabled: retention.newValue === true }).catch(() => {});
+        if (consent) void browser.tabs.sendMessage(tab.id, { type: 'PRIVACY_CONSENT_UPDATED', accepted: consentState?.decision === 'accepted' && consentState?.version === PRIVACY_CONSENT_VERSION }).catch(() => {});
+      }
+    }).catch(() => {});
+  });
   browser.runtime.onInstalled.addListener(() => { void ensureContextMenus(); });
   browser.runtime.onStartup?.addListener?.(() => { void ensureContextMenus(); });
 
@@ -129,7 +143,8 @@ export default defineBackground(() => {
           return;
         }
         case 'GET_PRIVACY_CONSENT': {
-          sendResponse({ ok: true, state: await getPrivacyConsent(), currentVersion: PRIVACY_CONSENT_VERSION });
+          const retention = await browser.storage.local.get('cliprelay_attachment_retention_enabled');
+          sendResponse({ ok: true, state: await getPrivacyConsent(), currentVersion: PRIVACY_CONSENT_VERSION, attachmentRetentionEnabled: retention.cliprelay_attachment_retention_enabled === true });
           return;
         }
         case 'SET_PRIVACY_CONSENT': {
